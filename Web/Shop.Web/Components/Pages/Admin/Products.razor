@@ -1,0 +1,167 @@
+@page "/admin/products"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>Produkty</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Produkty</h1>
+    <a class="btn btn-primary" href="admin/products/new">Dodaj produkt</a>
+</div>
+
+<form class="row g-2 mb-3" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+    <div class="col-md-5">
+        <input type="search" class="form-control" placeholder="Szukaj po nazwie lub opisie…" @bind="_search" maxlength="100" />
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="CategoryFilter" @bind:after="SearchAsync">
+            <option value="">Wszystkie kategorie</option>
+            @foreach (var category in _categories)
+            {
+                <option value="@category.Id">@category.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select class="form-select" @bind="_sort" @bind:after="SearchAsync">
+            <option value="@ProductSort.Newest">Najnowsze</option>
+            <option value="@ProductSort.Name">Nazwa</option>
+            <option value="@ProductSort.PriceAsc">Cena rosnąco</option>
+            <option value="@ProductSort.PriceDesc">Cena malejąco</option>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <button type="submit" class="btn btn-outline-primary w-100">Szukaj</button>
+    </div>
+</form>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_products is null)
+{
+    @if (_error is null)
+    {
+        <p><em>Wczytywanie…</em></p>
+    }
+}
+else if (_products.Items.Count == 0)
+{
+    <p class="text-muted">Brak produktów spełniających kryteria.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Nazwa</th>
+                    <th>Kategoria</th>
+                    <th class="text-end">Cena</th>
+                    <th class="text-end">Stan</th>
+                    <th>Widoczność</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var product in _products.Items)
+                {
+                    <tr class="@(product.IsActive ? null : "text-muted")">
+                        <td><a href="admin/products/@product.Id">@product.Name</a></td>
+                        <td>@product.CategoryName</td>
+                        <td class="text-end text-nowrap">@Format.Price(product.Price)</td>
+                        <td class="text-end">
+                            @if (product.Stock == 0)
+                            {
+                                <span class="badge text-bg-danger">brak</span>
+                            }
+                            else
+                            {
+                                @product.Stock
+                            }
+                        </td>
+                        <td>
+                            @if (product.IsActive)
+                            {
+                                <span class="badge text-bg-success">aktywny</span>
+                            }
+                            else
+                            {
+                                <span class="badge text-bg-secondary">ukryty</span>
+                            }
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <a class="btn btn-sm btn-outline-secondary" href="admin/products/@product.Id">Edytuj</a>
+                            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="() => DeleteAsync(product)">Usuń</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center">
+        <span class="text-muted small">Znaleziono: @_products.TotalCount</span>
+        <Pager Page="_products.Page" TotalPages="_products.TotalPages" PageChanged="LoadPageAsync" />
+    </div>
+}
+
+@code {
+    private const int PageSize = 20;
+
+    private IReadOnlyList<CategoryDto> _categories = [];
+    private PagedResponse<ProductListItemDto>? _products;
+    private ApiError? _error;
+    private bool _busy;
+    private string? _search;
+    private ProductSort _sort = ProductSort.Newest;
+    private int _page = 1;
+
+    /// <summary>Filtr kategorii można przekazać w adresie, np. z listy kategorii.</summary>
+    [SupplyParameterFromQuery(Name = "categoryId")]
+    public Guid? CategoryFilter { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var categories = await Api.GetCategoriesAsync();
+        if (categories.IsSuccess)
+        {
+            _categories = categories.Value;
+        }
+
+        await LoadAsync();
+    }
+
+    private Task SearchAsync() => LoadPageAsync(1);
+
+    private Task LoadPageAsync(int page)
+    {
+        _page = page;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.SearchProductsAsync(new ProductQuery(CategoryFilter, _search, _sort, _page, PageSize));
+        _error = result.Error;
+        _products = result.IsSuccess ? result.Value : null;
+    }
+
+    private async Task DeleteAsync(ProductListItemDto product)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Usunąć produkt „{product.Name}”?"))
+        {
+            return;
+        }
+
+        _busy = true;
+        var result = await Api.DeleteProductAsync(product.Id);
+        if (result.IsSuccess)
+        {
+            await LoadAsync();
+        }
+        else
+        {
+            _error = result.Error;
+        }
+        _busy = false;
+    }
+}

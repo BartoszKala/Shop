@@ -1,0 +1,23 @@
+@inject NavigationManager Navigation
+
+@if (Error is not null)
+{
+    <div class="alert alert-danger d-flex justify-content-between align-items-center" role="alert">
+        <span>@Error.Message</span>
+        @if (Error.IsSessionExpired)
+        {
+            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="Login">Zaloguj się ponownie</button>
+        }
+    </div>
+}
+
+@code {
+    [Parameter]
+    public ApiError? Error { get; set; }
+
+    private void Login()
+    {
+        var returnUrl = Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri));
+        Navigation.NavigateTo($"account/login?returnUrl={returnUrl}", forceLoad: true);
+    }
+}

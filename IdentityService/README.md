@@ -110,7 +110,10 @@ Konfiguracja (zmienne środowiskowe lub sekrety, nigdy w repozytorium):
 - [ ] `Jwt__Issuer` (publiczny adres serwisu), klucz RSA w `Jwt__SigningKey__Path` (`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out signing-key.pem`)
 - [ ] `Smtp__*` – prawdziwy serwer pocztowy z SPF/DKIM/DMARC dla domeny nadawcy
 - [ ] `Frontend__BaseUrl`, `Cors__AllowedOrigins__0`
-- [ ] `ForwardedHeaders__KnownProxies__0` – adres reverse proxy (inaczej rate limiting i dziennik zobaczą IP proxy)
+- [ ] `ForwardedHeaders__KnownProxies__0` – adres reverse proxy **i Shop.Web** (Shop.Web przekazuje IP przeglądarki
+      w `X-Forwarded-For`; bez tego wszyscy jego użytkownicy dzielą jeden limit `auth` i jeden adres w dzienniku zdarzeń)
+- [ ] `RateLimiting__*` – `Auth*` (logowanie, rejestracja, reset hasła; domyślnie 10/min na IP) i `Token*`
+      (odświeżanie i wylogowanie; domyślnie 60/min na IP)
 - [ ] `Legal__TermsOfServiceVersion`, `Legal__PrivacyPolicyVersion` – zgodne z opublikowanymi dokumentami
 - [ ] `OTEL_EXPORTER_OTLP_ENDPOINT` – kolektor logów/metryk (Grafana, Seq, Azure Monitor...)
 

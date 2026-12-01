@@ -107,6 +107,75 @@ public sealed class ProductTests
         Assert.Equal("product.insufficient_stock", result.Error!.Code);
         Assert.Equal(2, product.Stock);
     }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(Product.MaxStock + 1)]
+    public void Create_rejects_initial_stock_out_of_range(int stock)
+    {
+        var result = Product.Create(CategoryId.New(), "Bidon", null, Money.From(10m), stock, null, true, Now);
+
+        Assert.True(result.Error!.Details!.ContainsKey(nameof(Product.Stock)));
+    }
+
+    [Fact]
+    public void Editing_catalog_data_keeps_stock_sold_in_the_meantime()
+    {
+        // Admin otwiera formularz przy stanie 10, w tym czasie klient kupuje 3 sztuki, admin zapisuje zmiany
+        var product = Product.Create(CategoryId.New(), "Bidon", null, Money.From(19.99m), 10, null, true, Now).Value;
+        product.RemoveFromStock(3, Now);
+
+        product.UpdateDetails("Bidon 750 ml", "Stal nierdzewna", null, Now.AddMinutes(1));
+        product.ChangePrice(Money.From(24.99m), Now.AddMinutes(1));
+        product.Deactivate(Now.AddMinutes(1));
+
+        Assert.Equal(7, product.Stock);
+        Assert.Equal("Bidon 750 ml", product.Name);
+        Assert.Equal(Money.From(24.99m), product.Price);
+        Assert.False(product.IsActive);
+        Assert.Equal(Now.AddMinutes(1), product.UpdatedAt);
+    }
+
+    [Theory]
+    [InlineData(5, 15)]
+    [InlineData(-4, 6)]
+    [InlineData(-10, 0)]
+    public void AdjustStock_changes_stock_by_delta(int delta, int expected)
+    {
+        var product = Product.Create(CategoryId.New(), "Bidon", null, Money.From(19.99m), 10, null, true, Now).Value;
+
+        var result = product.AdjustStock(delta, Now.AddHours(1));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expected, product.Stock);
+        Assert.Equal(Now.AddHours(1), product.UpdatedAt);
+    }
+
+    [Fact]
+    public void AdjustStock_below_zero_is_a_conflict_and_changes_nothing()
+    {
+        var product = Product.Create(CategoryId.New(), "Bidon", null, Money.From(19.99m), 2, null, true, Now).Value;
+
+        var result = product.AdjustStock(-3, Now.AddHours(1));
+
+        Assert.Equal("product.stock_below_zero", result.Error!.Code);
+        Assert.Equal(ErrorType.Conflict, result.Error.Type);
+        Assert.Equal(2, product.Stock);
+        Assert.Equal(Now, product.UpdatedAt);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(Product.MaxStock)]
+    public void AdjustStock_rejects_zero_and_exceeding_max(int delta)
+    {
+        var product = Product.Create(CategoryId.New(), "Bidon", null, Money.From(19.99m), 1, null, true, Now).Value;
+
+        var result = product.AdjustStock(delta, Now);
+
+        Assert.Equal(ErrorType.Validation, result.Error!.Type);
+        Assert.Equal(1, product.Stock);
+    }
 }
 
 public sealed class OrderTests

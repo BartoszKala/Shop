@@ -14,6 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\IdentityService\src\IdentityService.Api\IdentityService.Api.csproj" />
     <ProjectReference Include="..\..\ShopService\src\ShopService.Api\ShopService.Api.csproj" />
+    <ProjectReference Include="..\..\Web\Shop.Web\Shop.Web.csproj" />
   </ItemGroup>
 
 </Project>

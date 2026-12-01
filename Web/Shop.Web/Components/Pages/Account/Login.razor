@@ -1,0 +1,137 @@
+@page "/account/login"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject IdentityApiClient IdentityApi
+@inject TokenStore TokenStore
+@inject NavigationManager Navigation
+
+@* Statyczne SSR: logowanie musi ustawić cookie, a to jest możliwe tylko w zwykłym żądaniu HTTP *@
+
+<PageTitle>Logowanie</PageTitle>
+
+<div class="row">
+    <div class="col-md-6 col-lg-4">
+        <h1>Logowanie</h1>
+
+        <ApiErrorAlert Error="_error" />
+
+        @if (TwoFactor.TwoFactorToken is null)
+        {
+            <EditForm Model="Input" FormName="login" OnValidSubmit="LoginAsync" method="post">
+                <DataAnnotationsValidator />
+                <div class="mb-3">
+                    <label for="email" class="form-label">E-mail</label>
+                    <InputText id="email" @bind-Value="Input.Email" class="form-control" autocomplete="username" />
+                    <ValidationMessage For="() => Input.Email" />
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">Hasło</label>
+                    <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control" autocomplete="current-password" />
+                    <ValidationMessage For="() => Input.Password" />
+                </div>
+                <button type="submit" class="btn btn-primary w-100">Zaloguj się</button>
+            </EditForm>
+        }
+        else
+        {
+            <EditForm Model="TwoFactor" FormName="login-2fa" OnValidSubmit="LoginWithTwoFactorAsync" method="post">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="TwoFactor.TwoFactorToken" value="@TwoFactor.TwoFactorToken" />
+                <p>Wpisz kod z aplikacji uwierzytelniającej.</p>
+                <div class="mb-3">
+                    <label for="code" class="form-label">Kod</label>
+                    <InputText id="code" @bind-Value="TwoFactor.Code" class="form-control" autocomplete="one-time-code" inputmode="numeric" />
+                    <ValidationMessage For="() => TwoFactor.Code" />
+                </div>
+                <button type="submit" class="btn btn-primary w-100">Potwierdź</button>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    private ApiError? _error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromForm(FormName = "login")]
+    private LoginModel Input { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "login-2fa")]
+    private TwoFactorModel TwoFactor { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new LoginModel();
+        TwoFactor ??= new TwoFactorModel();
+    }
+
+    private async Task LoginAsync()
+    {
+        var result = await IdentityApi.LoginAsync(Input.Email, Input.Password, ClientInfo.From(HttpContext), HttpContext.RequestAborted);
+        await HandleAsync(result);
+    }
+
+    private async Task LoginWithTwoFactorAsync()
+    {
+        var result = await IdentityApi.LoginWithTwoFactorAsync(
+            TwoFactor.TwoFactorToken!, TwoFactor.Code, ClientInfo.From(HttpContext), HttpContext.RequestAborted);
+        await HandleAsync(result);
+    }
+
+    private async Task HandleAsync(ApiResult<LoginResult> result)
+    {
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            Input.Password = string.Empty;
+            return;
+        }
+        if (result.Value is { RequiresTwoFactor: true, TwoFactorToken: { } twoFactorToken })
+        {
+            TwoFactor = new TwoFactorModel { TwoFactorToken = twoFactorToken };
+            return;
+        }
+
+        var tokens = result.Value.Tokens!;
+        var principal = ShopClaims.CreatePrincipal(tokens.AccessToken);
+        TokenStore.Set(principal.FindFirst(ShopClaims.SessionId)!.Value, tokens, ClientInfo.From(HttpContext));
+
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, new AuthenticationProperties
+        {
+            IsPersistent = true,
+            ExpiresUtc = tokens.RefreshTokenExpiresAt
+        });
+
+        Navigation.NavigateTo(SafeReturnUrl());
+    }
+
+    private string SafeReturnUrl() =>
+        ReturnUrl is { Length: > 0 } url && url.StartsWith('/') && !url.StartsWith("//") && !url.StartsWith("/\\")
+            ? url
+            : "/";
+
+    private sealed class LoginModel
+    {
+        [Required(ErrorMessage = "Adres e-mail jest wymagany.")]
+        [EmailAddress(ErrorMessage = "Nieprawidłowy adres e-mail.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Hasło jest wymagane.")]
+        public string Password { get; set; } = string.Empty;
+    }
+
+    private sealed class TwoFactorModel
+    {
+        public string? TwoFactorToken { get; set; }
+
+        [Required(ErrorMessage = "Kod jest wymagany.")]
+        [RegularExpression(@"^[0-9\s-]{6,9}$", ErrorMessage = "Kod musi składać się z 6 cyfr.")]
+        public string Code { get; set; } = string.Empty;
+    }
+}

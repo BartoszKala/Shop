@@ -1,0 +1,19 @@
+﻿@page "/"
+
+<PageTitle>Sklep</PageTitle>
+
+<h1>Sklep</h1>
+
+<p>Część sklepu dla klientów (katalog, koszyk, konto) jest w przygotowaniu.</p>
+
+<AuthorizeView Roles="@ShopClaims.AdminRole">
+    <Authorized>
+        <a class="btn btn-primary" href="admin">Przejdź do panelu administratora</a>
+    </Authorized>
+    <NotAuthorized>
+        @if (context.User.Identity?.IsAuthenticated != true)
+        {
+            <a class="btn btn-primary" href="account/login">Zaloguj się</a>
+        }
+    </NotAuthorized>
+</AuthorizeView>

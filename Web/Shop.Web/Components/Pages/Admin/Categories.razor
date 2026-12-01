@@ -1,0 +1,98 @@
+@page "/admin/categories"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>Kategorie</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Kategorie</h1>
+    <a class="btn btn-primary" href="admin/categories/new">Dodaj kategorię</a>
+</div>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_categories is null)
+{
+    @if (_error is null)
+    {
+        <p><em>Wczytywanie…</em></p>
+    }
+}
+else if (_categories.Count == 0)
+{
+    <p class="text-muted">Nie ma jeszcze żadnych kategorii.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Nazwa</th>
+                    <th>Adres</th>
+                    <th class="text-end">Aktywne produkty</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var category in _categories)
+                {
+                    <tr>
+                        <td>
+                            <a href="admin/categories/@category.Id">@category.Name</a>
+                            @if (category.Description is not null)
+                            {
+                                <div class="small text-muted text-truncate" style="max-width: 32rem">@category.Description</div>
+                            }
+                        </td>
+                        <td class="font-monospace small">@category.Slug</td>
+                        <td class="text-end">
+                            <a href="admin/products?categoryId=@category.Id">@category.ProductCount</a>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <a class="btn btn-sm btn-outline-secondary" href="admin/categories/@category.Id">Edytuj</a>
+                            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="() => DeleteAsync(category)">Usuń</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<CategoryDto>? _categories;
+    private ApiError? _error;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.GetCategoriesAsync();
+        if (result.IsSuccess)
+        {
+            _categories = result.Value;
+        }
+        else
+        {
+            _error = result.Error;
+        }
+    }
+
+    private async Task DeleteAsync(CategoryDto category)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Usunąć kategorię „{category.Name}”?"))
+        {
+            return;
+        }
+
+        _busy = true;
+        var result = await Api.DeleteCategoryAsync(category.Id);
+        _error = result.Error;
+        if (result.IsSuccess)
+        {
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+}

@@ -39,6 +39,7 @@ public sealed class IdentityApiFactory : WebApplicationFactory<Program>, IAsyncL
         builder.UseSetting("Messaging:Enabled", "false");
         builder.UseSetting("PasswordPolicy:CheckBreachedPasswords", "false");
         builder.UseSetting("RateLimiting:AuthPermitLimit", "100000");
+        builder.UseSetting("RateLimiting:TokenPermitLimit", "100000");
         builder.UseSetting("Outbox:PollingInterval", "00:00:00.100");
         builder.UseSetting("Jwt:SigningKey:Path", _signingKeyPath);
 

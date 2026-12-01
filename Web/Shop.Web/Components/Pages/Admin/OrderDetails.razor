@@ -1,0 +1,124 @@
+@page "/admin/orders/{Id:guid}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>Zamówienie @Format.OrderNumber(Id)</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="admin/orders">Zamówienia</a></li>
+        <li class="breadcrumb-item active" aria-current="page">@Format.OrderNumber(Id)</li>
+    </ol>
+</nav>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_order is not null)
+{
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+            <h1 class="mb-1">Zamówienie <span class="font-monospace">@Format.OrderNumber(_order.Id)</span></h1>
+            <span class="badge fs-6 @Format.StatusBadge(_order.Status)">@Format.StatusName(_order.Status)</span>
+            <span class="text-muted ms-2">złożone @Format.Date(_order.CreatedAt), zmienione @Format.Date(_order.UpdatedAt)</span>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            @foreach (var next in _order.AllowedNextStatuses)
+            {
+                <button type="button" disabled="@_busy" @onclick="() => ChangeStatusAsync(next)"
+                        class="btn @(next == OrderStatus.Cancelled ? "btn-outline-danger" : "btn-primary")">
+                    @Format.StatusAction(next)
+                </button>
+            }
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header">Klient</div>
+                <div class="card-body">
+                    <div>@_order.CustomerEmail</div>
+                    <div class="small text-muted font-monospace">Id: @_order.UserId</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header">Adres dostawy</div>
+                <div class="card-body">
+                    <div>@_order.ShippingAddress.Recipient</div>
+                    <div>@_order.ShippingAddress.Street</div>
+                    <div>@_order.ShippingAddress.PostalCode @_order.ShippingAddress.City</div>
+                    <div>tel. @_order.ShippingAddress.Phone</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Produkt</th>
+                    <th class="text-end">Cena</th>
+                    <th class="text-end">Ilość</th>
+                    <th class="text-end">Wartość</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in _order.Items)
+                {
+                    <tr>
+                        <td><a href="admin/products/@item.ProductId">@item.ProductName</a></td>
+                        <td class="text-end">@Format.Price(item.UnitPrice)</td>
+                        <td class="text-end">@item.Quantity</td>
+                        <td class="text-end">@Format.Price(item.LineTotal)</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="3" class="text-end">Razem</th>
+                    <th class="text-end">@Format.Price(_order.Total)</th>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+}
+else if (_error is null)
+{
+    <p><em>Wczytywanie…</em></p>
+}
+
+@code {
+    private OrderDto? _order;
+    private ApiError? _error;
+    private bool _busy;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Api.GetOrderAsync(Id);
+        _error = result.Error;
+        _order = result.IsSuccess ? result.Value : null;
+    }
+
+    private async Task ChangeStatusAsync(OrderStatus status)
+    {
+        if (status == OrderStatus.Cancelled
+            && !await JS.InvokeAsync<bool>("confirm", "Anulować zamówienie? Produkty wrócą do magazynu, a operacji nie można cofnąć."))
+        {
+            return;
+        }
+
+        _busy = true;
+        var result = await Api.ChangeOrderStatusAsync(Id, status);
+        _error = result.Error;
+        if (result.IsSuccess)
+        {
+            _order = result.Value;
+        }
+        _busy = false;
+    }
+}

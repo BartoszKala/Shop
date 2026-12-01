@@ -2,11 +2,17 @@ using ShopService.Domain.Common;
 
 namespace ShopService.Domain.Entities;
 
+/// <summary>
+/// Produkt w katalogu. Każda zmiana to osobna operacja biznesowa – w szczególności edycja danych katalogowych nie
+/// dotyka stanu magazynowego, który zmieniają tylko zamówienia (<see cref="RemoveFromStock"/>, <see cref="ReturnToStock"/>)
+/// i korekta o różnicę (<see cref="AdjustStock"/>). Dzięki temu zapis formularza nie nadpisze sprzedaży złożonej w międzyczasie.
+/// </summary>
 public class Product
 {
     public const int NameMaxLength = 200;
     public const int DescriptionMaxLength = 4000;
     public const int ImageUrlMaxLength = 500;
+    public const int MaxStock = 1_000_000;
     public static readonly Money MaxPrice = Money.From(1_000_000m);
 
     private Product()
@@ -32,15 +38,34 @@ public class Product
     public uint Version { get; private set; }
 
     public static Result<Product> Create(
-        CategoryId categoryId, string name, string? description, Money price, int stock, string? imageUrl, bool isActive, DateTimeOffset now)
+        CategoryId categoryId, string name, string? description, Money price, int initialStock, string? imageUrl, bool isActive, DateTimeOffset now)
     {
-        var product = new Product { Id = ProductId.New(), CreatedAt = now };
-        var updated = product.Update(categoryId, name, description, price, stock, imageUrl, isActive, now);
-        return updated.IsSuccess ? product : updated.Error;
+        if (initialStock is < 0 or > MaxStock)
+        {
+            return Error.Validation(nameof(Stock), $"Stan magazynowy musi mieścić się w zakresie 0–{MaxStock}.");
+        }
+
+        var product = new Product
+        {
+            Id = ProductId.New(),
+            CategoryId = categoryId,
+            Stock = initialStock,
+            IsActive = isActive,
+            CreatedAt = now
+        };
+
+        var details = product.UpdateDetails(name, description, imageUrl, now);
+        if (!details.IsSuccess)
+        {
+            return details.Error;
+        }
+
+        var priced = product.ChangePrice(price, now);
+        return priced.IsSuccess ? product : priced.Error;
     }
 
-    public Result Update(
-        CategoryId categoryId, string name, string? description, Money price, int stock, string? imageUrl, bool isActive, DateTimeOffset now)
+    /// <summary>Nazwa, opis i obrazek – dane widoczne w katalogu.</summary>
+    public Result UpdateDetails(string name, string? description, string? imageUrl, DateTimeOffset now)
     {
         name = name.Trim();
         if (name.Length is 0 or > NameMaxLength)
@@ -53,14 +78,6 @@ public class Product
         {
             return Error.Validation(nameof(Description), $"Opis może mieć najwyżej {DescriptionMaxLength} znaków.");
         }
-        if (price == Money.Zero || price > MaxPrice)
-        {
-            return Error.Validation(nameof(Price), "Cena musi być większa od zera i nie większa niż 1 000 000 zł.");
-        }
-        if (stock < 0)
-        {
-            return Error.Validation(nameof(Stock), "Stan magazynowy nie może być ujemny.");
-        }
 
         imageUrl = string.IsNullOrWhiteSpace(imageUrl) ? null : imageUrl.Trim();
         if (imageUrl is { Length: > ImageUrlMaxLength })
@@ -68,13 +85,70 @@ public class Product
             return Error.Validation(nameof(ImageUrl), $"Adres obrazka może mieć najwyżej {ImageUrlMaxLength} znaków.");
         }
 
-        CategoryId = categoryId;
         Name = name;
         Description = description;
-        Price = price;
-        Stock = stock;
         ImageUrl = imageUrl;
-        IsActive = isActive;
+        UpdatedAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>Nowa cena dotyczy tylko przyszłych zamówień – złożone mają cenę skopiowaną w chwili zakupu.</summary>
+    public Result ChangePrice(Money price, DateTimeOffset now)
+    {
+        if (price == Money.Zero || price > MaxPrice)
+        {
+            return Error.Validation(nameof(Price), "Cena musi być większa od zera i nie większa niż 1 000 000 zł.");
+        }
+
+        Price = price;
+        UpdatedAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>Istnienie kategorii sprawdza warstwa aplikacji (to inny agregat).</summary>
+    public void MoveToCategory(CategoryId categoryId, DateTimeOffset now)
+    {
+        CategoryId = categoryId;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Produkt widoczny w sklepie i dostępny do zamówienia.</summary>
+    public void Activate(DateTimeOffset now)
+    {
+        IsActive = true;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Produkt ukryty w sklepie; złożone zamówienia pozostają bez zmian.</summary>
+    public void Deactivate(DateTimeOffset now)
+    {
+        IsActive = false;
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Korekta stanu o różnicę (dostawa: +10, inwentaryzacja: −2). W odróżnieniu od ustawienia wartości bezwzględnej
+    /// nie gubi zamówień złożonych od chwili otwarcia formularza.
+    /// </summary>
+    public Result AdjustStock(int delta, DateTimeOffset now)
+    {
+        if (delta == 0)
+        {
+            return Error.Validation("Delta", "Korekta musi być różna od zera.");
+        }
+
+        var newStock = (long)Stock + delta;
+        if (newStock < 0)
+        {
+            return Error.Conflict("product.stock_below_zero",
+                $"Stan magazynowy nie może spaść poniżej zera (obecnie: {Stock} szt.).");
+        }
+        if (newStock > MaxStock)
+        {
+            return Error.Validation("Delta", $"Stan magazynowy nie może przekroczyć {MaxStock} szt.");
+        }
+
+        Stock = (int)newStock;
         UpdatedAt = now;
         return Result.Success();
     }

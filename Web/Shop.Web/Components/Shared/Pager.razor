@@ -1,0 +1,30 @@
+@if (TotalPages > 1)
+{
+    <nav aria-label="Stronicowanie">
+        <ul class="pagination pagination-sm mb-0">
+            <li class="page-item @(Page <= 1 ? "disabled" : null)">
+                <button type="button" class="page-link" @onclick="() => GoTo(Page - 1)">Poprzednia</button>
+            </li>
+            <li class="page-item disabled">
+                <span class="page-link">Strona @Page z @TotalPages</span>
+            </li>
+            <li class="page-item @(Page >= TotalPages ? "disabled" : null)">
+                <button type="button" class="page-link" @onclick="() => GoTo(Page + 1)">Następna</button>
+            </li>
+        </ul>
+    </nav>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public int Page { get; set; }
+
+    [Parameter, EditorRequired]
+    public int TotalPages { get; set; }
+
+    [Parameter]
+    public EventCallback<int> PageChanged { get; set; }
+
+    private Task GoTo(int page) =>
+        page < 1 || page > TotalPages ? Task.CompletedTask : PageChanged.InvokeAsync(page);
+}

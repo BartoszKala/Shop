@@ -1,0 +1,69 @@
+@page "/admin/orders"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>Zamówienia</PageTitle>
+
+<h1>Zamówienia</h1>
+
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item">
+        <button type="button" class="nav-link @(Status is null ? "active" : null)" @onclick="() => FilterAsync(null)">Wszystkie</button>
+    </li>
+    @foreach (var status in Enum.GetValues<OrderStatus>())
+    {
+        <li class="nav-item">
+            <button type="button" class="nav-link @(Status == status ? "active" : null)" @onclick="() => FilterAsync(status)">
+                @Format.StatusName(status)
+            </button>
+        </li>
+    }
+</ul>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_orders is null)
+{
+    @if (_error is null)
+    {
+        <p><em>Wczytywanie…</em></p>
+    }
+}
+else if (_orders.Items.Count == 0)
+{
+    <p class="text-muted">Brak zamówień.</p>
+}
+else
+{
+    <OrdersTable Orders="_orders.Items" />
+
+    <div class="d-flex justify-content-between align-items-center">
+        <span class="text-muted small">Zamówień: @_orders.TotalCount</span>
+        <Pager Page="_orders.Page" TotalPages="_orders.TotalPages" PageChanged="LoadAsync" />
+    </div>
+}
+
+@code {
+    private const int PageSize = 20;
+
+    private PagedResponse<OrderSummaryDto>? _orders;
+    private ApiError? _error;
+
+    /// <summary>Filtr statusu z adresu – linki z pulpitu prowadzą np. do <c>?status=New</c>.</summary>
+    [SupplyParameterFromQuery(Name = "status")]
+    public OrderStatus? Status { get; set; }
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private Task FilterAsync(OrderStatus? status)
+    {
+        Status = status;
+        return LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        var result = await Api.SearchOrdersAsync(Status, page, PageSize);
+        _error = result.Error;
+        _orders = result.IsSuccess ? result.Value : null;
+    }
+}

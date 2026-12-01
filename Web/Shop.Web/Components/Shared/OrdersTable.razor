@@ -1,0 +1,32 @@
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr>
+                <th>Numer</th>
+                <th>Data</th>
+                <th>Klient</th>
+                <th class="text-end">Sztuk</th>
+                <th class="text-end">Wartość</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var order in Orders)
+            {
+                <tr>
+                    <td><a href="admin/orders/@order.Id" class="font-monospace">@Format.OrderNumber(order.Id)</a></td>
+                    <td>@Format.Date(order.CreatedAt)</td>
+                    <td>@order.CustomerEmail</td>
+                    <td class="text-end">@order.ItemCount</td>
+                    <td class="text-end">@Format.Price(order.Total)</td>
+                    <td><span class="badge @Format.StatusBadge(order.Status)">@Format.StatusName(order.Status)</span></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<OrderSummaryDto> Orders { get; set; } = [];
+}

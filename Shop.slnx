@@ -26,6 +26,9 @@
   <Folder Name="/ShopService/tests/">
     <Project Path="ShopService/tests/ShopService.UnitTests/ShopService.UnitTests.csproj" />
   </Folder>
+  <Folder Name="/Web/">
+    <Project Path="Web/Shop.Web/Shop.Web.csproj" />
+  </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
     <File Path=".github/workflows/ci.yml" />

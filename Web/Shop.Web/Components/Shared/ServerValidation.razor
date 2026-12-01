@@ -1,0 +1,55 @@
+@* Błędy walidacji zwrócone przez API (ValidationProblemDetails) wyświetlane przy polach formularza *@
+
+@if (_unmatched.Count > 0)
+{
+    <ul class="validation-errors">
+        @foreach (var message in _unmatched)
+        {
+            <li class="validation-message">@message</li>
+        }
+    </ul>
+}
+
+@code {
+    private readonly List<string> _unmatched = [];
+    private ValidationMessageStore _messages = null!;
+
+    [CascadingParameter]
+    private EditContext EditContext { get; set; } = null!;
+
+    protected override void OnInitialized()
+    {
+        _messages = new ValidationMessageStore(EditContext);
+        EditContext.OnValidationRequested += (_, _) => Clear();
+        EditContext.OnFieldChanged += (_, e) => _messages.Clear(e.FieldIdentifier);
+    }
+
+    public void Display(ApiError error)
+    {
+        Clear();
+        var properties = EditContext.Model.GetType().GetProperties();
+        foreach (var (key, messages) in error.FieldErrors)
+        {
+            // Klucze z API: "Name", "name" albo "$.name" (błąd parsowania JSON)
+            var name = key.Split('.', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? key;
+            var property = properties.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (property is null)
+            {
+                _unmatched.AddRange(messages);
+            }
+            else
+            {
+                _messages.Add(EditContext.Field(property.Name), messages);
+            }
+        }
+
+        EditContext.NotifyValidationStateChanged();
+        StateHasChanged();
+    }
+
+    private void Clear()
+    {
+        _messages.Clear();
+        _unmatched.Clear();
+    }
+}

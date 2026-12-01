@@ -50,6 +50,9 @@ Najważniejsze decyzje:
 - **Język biznesu w kodzie** – zamówienie zmienia się metodami `MarkAsPaid()`, `Ship()`, `MarkAsDelivered()`,
   `Cancel()` i tak samo nazywają się endpointy. Niedozwolone przejście (np. wysyłka przed płatnością) to 409
   `order.invalid_status_transition`.
+- **Stan magazynowy tylko przez różnice** – edycja produktu (`PUT`) zmienia dane katalogowe metodami `UpdateDetails()`,
+  `ChangePrice()`, `MoveToCategory()`, `Activate()`/`Deactivate()`, ale nie stan. Stan zmieniają zamówienia i korekta
+  `AdjustStock(delta)`. Ustawianie wartości bezwzględnej z formularza nadpisywałoby sprzedaż z czasu edycji.
 - **Zdarzenia domenowe** – agregat zgłasza fakt (`OrderPlaced`, `OrderStatusChanged`, `OrderCancelled`), a Unit of Work
   przed zapisem rozsyła go do handlerów (`Application/EventHandlers`). Handlery zwracają towar do magazynu po anulowaniu
   i zamieniają zdarzenia na integracyjne – wszystko w jednej transakcji ze zmianą. Nowa reakcja na zdarzenie =
@@ -81,7 +84,8 @@ Najważniejsze decyzje:
 | POST | `/api/orders` (+ opcjonalny `Idempotency-Key`) | zalogowany | złożenie zamówienia (pozycje koszyka + adres dostawy) |
 | GET | `/api/orders`, `/api/orders/{id}` | zalogowany | historia i szczegóły własnych zamówień |
 | POST/PUT/DELETE | `/api/admin/categories`, `/{id}` | Admin | zarządzanie kategoriami |
-| GET/POST/PUT/DELETE | `/api/admin/products`, `/{id}` | Admin | zarządzanie produktami (lista obejmuje nieaktywne) |
+| GET/POST/PUT/DELETE | `/api/admin/products`, `/{id}` | Admin | zarządzanie produktami (lista obejmuje nieaktywne); `PUT` nie zmienia stanu magazynowego |
+| POST | `/api/admin/products/{id}/stock-adjustments` | Admin | korekta stanu o różnicę: `{"delta": 10}` lub `{"delta": -2}`; spadek poniżej zera to 409 `product.stock_below_zero` |
 | GET | `/api/admin/orders?status=`, `/api/admin/orders/{id}` | Admin | wszystkie zamówienia |
 | POST | `/api/admin/orders/{id}/mark-paid`, `/ship`, `/mark-delivered`, `/cancel` | Admin | obsługa zamówienia; `cancel` zwraca towar do magazynu |
 | GET | `/health`, `/alive` | publiczny | readiness (z bazą i RabbitMQ) / liveness |

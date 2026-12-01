@@ -60,7 +60,11 @@ public sealed record ProductResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
-public sealed record ProductRequest
+/// <summary>
+/// Edycja produktu – bez stanu magazynowego. Stan zmieniają tylko zamówienia i korekta o różnicę
+/// (<see cref="AdjustStockRequest"/>), więc zapis formularza nie nadpisze sprzedaży z czasu edycji.
+/// </summary>
+public record ProductRequest
 {
     [Required]
     public CategoryId CategoryId { get; init; }
@@ -74,11 +78,22 @@ public sealed record ProductRequest
     [Range(typeof(decimal), "0.01", "1000000")]
     public decimal Price { get; init; }
 
-    [Range(0, 1_000_000)]
-    public int Stock { get; init; }
-
     [Url, MaxLength(Product.ImageUrlMaxLength)]
     public string? ImageUrl { get; init; }
 
     public bool IsActive { get; init; } = true;
+}
+
+/// <summary>Nowy produkt – jak edycja, plus stan początkowy.</summary>
+public sealed record CreateProductRequest : ProductRequest
+{
+    [Range(0, Product.MaxStock)]
+    public int Stock { get; init; }
+}
+
+/// <summary>Korekta stanu o różnicę: dodatnia (dostawa, zwrot) lub ujemna (inwentaryzacja, uszkodzenie).</summary>
+public sealed record AdjustStockRequest
+{
+    [Range(-Product.MaxStock, Product.MaxStock)]
+    public int Delta { get; init; }
 }

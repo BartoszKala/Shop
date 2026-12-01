@@ -6,7 +6,7 @@ Aplikacja sklepu w architekturze mikroserwisów: .NET 10, Blazor Web App, Postgr
 |---|---|---|
 | [IdentityService](IdentityService/README.md) | gotowy | konta, logowanie, 2FA, role, JWT, RODO, panel admina użytkowników |
 | [ShopService](ShopService/README.md) (Shop API) | wstępna wersja | katalog, wyszukiwanie, zamówienia, panel admina katalogu i zamówień |
-| Shop.Web (Blazor) | do zrobienia | sklep i panel administratora |
+| [Shop.Web](Web/Shop.Web/README.md) (Blazor) | panel admina gotowy, część kliencka do zrobienia | logowanie, panel administratora (kategorie, produkty, zamówienia) |
 
 ## Uruchomienie
 
@@ -34,6 +34,7 @@ Testy integracyjne uruchamiają PostgreSQL w kontenerze (Testcontainers), więc 
 Aspire/               Shop.AppHost (orkiestracja lokalna), Shop.ServiceDefaults (OpenTelemetry, health checks, resilience)
 IdentityService/      mikroserwis tożsamości (Clean Architecture)
 ShopService/          Shop API: produkty, kategorie, zamówienia (ten sam układ warstw)
+Web/Shop.Web/         Blazor Web App (Interactive Server): sklep i panel administratora
 Directory.Build.props wspólne ustawienia: net10.0, nullable, ostrzeżenia = błędy, audyt pakietów NuGet
 Directory.Packages.props  wersje wszystkich pakietów w jednym miejscu (Central Package Management)
 global.json           wersja SDK i Microsoft.Testing.Platform dla `dotnet test`

@@ -1,0 +1,92 @@
+@page "/admin"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>Panel administratora</PageTitle>
+
+<h1>Panel administratora</h1>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_loaded)
+{
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3">
+            <a class="card text-decoration-none h-100" href="admin/orders?status=New">
+                <div class="card-body">
+                    <div class="text-muted small">Nowe zamówienia</div>
+                    <div class="fs-2 fw-semibold">@_newOrders</div>
+                </div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a class="card text-decoration-none h-100" href="admin/orders?status=Paid">
+                <div class="card-body">
+                    <div class="text-muted small">Opłacone – do wysłania</div>
+                    <div class="fs-2 fw-semibold">@_paidOrders</div>
+                </div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a class="card text-decoration-none h-100" href="admin/products">
+                <div class="card-body">
+                    <div class="text-muted small">Produkty</div>
+                    <div class="fs-2 fw-semibold">@_products</div>
+                </div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a class="card text-decoration-none h-100" href="admin/categories">
+                <div class="card-body">
+                    <div class="text-muted small">Kategorie</div>
+                    <div class="fs-2 fw-semibold">@_categories</div>
+                </div>
+            </a>
+        </div>
+    </div>
+
+    <h2 class="h5">Ostatnie zamówienia</h2>
+    @if (_latest.Count == 0)
+    {
+        <p class="text-muted">Brak zamówień.</p>
+    }
+    else
+    {
+        <OrdersTable Orders="_latest" />
+    }
+}
+else if (_error is null)
+{
+    <p><em>Wczytywanie…</em></p>
+}
+
+@code {
+    private bool _loaded;
+    private ApiError? _error;
+    private int _newOrders;
+    private int _paidOrders;
+    private int _products;
+    private int _categories;
+    private IReadOnlyList<OrderSummaryDto> _latest = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var newOrders = await Api.SearchOrdersAsync(OrderStatus.New, 1, 1);
+        var paidOrders = await Api.SearchOrdersAsync(OrderStatus.Paid, 1, 1);
+        var latest = await Api.SearchOrdersAsync(null, 1, 5);
+        var products = await Api.SearchProductsAsync(new ProductQuery(null, null, ProductSort.Newest, 1, 1));
+        var categories = await Api.GetCategoriesAsync();
+
+        _error = new ApiResult[] { newOrders, paidOrders, latest, products, categories }.FirstOrDefault(r => !r.IsSuccess)?.Error;
+        if (_error is not null)
+        {
+            return;
+        }
+
+        _newOrders = newOrders.Value.TotalCount;
+        _paidOrders = paidOrders.Value.TotalCount;
+        _latest = latest.Value.Items;
+        _products = products.Value.TotalCount;
+        _categories = categories.Value.Count;
+        _loaded = true;
+    }
+}

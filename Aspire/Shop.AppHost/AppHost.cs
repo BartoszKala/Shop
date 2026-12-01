@@ -26,10 +26,15 @@ var identityApi = builder.AddProject<Projects.IdentityService_Api>("identity-api
     .WaitFor(mailpit);
 
 // Authority musi być równe Jwt:Issuer w IdentityService - stamtąd Shop API pobiera klucze JWKS
-builder.AddProject<Projects.ShopService_Api>("shop-api")
+var shopApi = builder.AddProject<Projects.ShopService_Api>("shop-api")
     .WithReference(shopDb).WaitFor(shopDb)
     .WithReference(messaging).WaitFor(messaging)
     .WithEnvironment("Jwt__Authority", identityApi.GetEndpoint("https"))
     .WaitFor(identityApi);
+
+builder.AddProject<Projects.Shop_Web>("shop-web")
+    .WithReference(identityApi).WaitFor(identityApi)
+    .WithReference(shopApi).WaitFor(shopApi)
+    .WithExternalHttpEndpoints();
 
 builder.Build().Run();

@@ -59,9 +59,10 @@ public sealed class AdminProductsController(ProductService productService) : Con
     [HttpPost]
     [ProducesResponseType<ProductResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<ProductResponse>> Create(ProductRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<ProductResponse>> Create(CreateProductRequest request, CancellationToken ct) =>
         this.ToCreated(await productService.CreateAsync(request, ct), nameof(Get), p => new { id = p.Id });
 
+    /// <summary>Edycja danych katalogowych; stan magazynowy zmienia się tylko przez <c>stock-adjustments</c>.</summary>
     [HttpPut("{id:guid}")]
     [ProducesResponseType<ProductResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -69,6 +70,15 @@ public sealed class AdminProductsController(ProductService productService) : Con
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ProductResponse>> Update(ProductId id, ProductRequest request, CancellationToken ct) =>
         this.ToActionResult(await productService.UpdateAsync(id, request, ct));
+
+    /// <summary>Korekta stanu o różnicę (np. <c>{"delta": 10}</c> po dostawie, <c>{"delta": -2}</c> po inwentaryzacji).</summary>
+    [HttpPost("{id:guid}/stock-adjustments")]
+    [ProducesResponseType<ProductResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ProductResponse>> AdjustStock(ProductId id, AdjustStockRequest request, CancellationToken ct) =>
+        this.ToActionResult(await productService.AdjustStockAsync(id, request, ct));
 
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

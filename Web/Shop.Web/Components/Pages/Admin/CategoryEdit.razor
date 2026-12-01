@@ -1,0 +1,94 @@
+@page "/admin/categories/new"
+@page "/admin/categories/{Id:guid}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>@Title</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="admin/categories">Kategorie</a></li>
+        <li class="breadcrumb-item active" aria-current="page">@Title</li>
+    </ol>
+</nav>
+
+<h1>@Title</h1>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_form is not null)
+{
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="col-lg-8">
+        <DataAnnotationsValidator />
+        <ServerValidation @ref="_serverValidation" />
+
+        <div class="mb-3">
+            <label for="name" class="form-label">Nazwa</label>
+            <InputText id="name" @bind-Value="_form.Name" class="form-control" />
+            <ValidationMessage For="() => _form.Name" />
+        </div>
+        <div class="mb-3">
+            <label for="slug" class="form-label">Adres w sklepie</label>
+            <InputText id="slug" @bind-Value="_form.Slug" class="form-control font-monospace" placeholder="np. dom-i-ogrod" />
+            <div class="form-text">Zostaw puste, aby utworzyć go z nazwy.</div>
+            <ValidationMessage For="() => _form.Slug" />
+        </div>
+        <div class="mb-3">
+            <label for="description" class="form-label">Opis</label>
+            <InputTextArea id="description" @bind-Value="_form.Description" class="form-control" rows="4" />
+            <ValidationMessage For="() => _form.Description" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@_saving">Zapisz</button>
+        <a class="btn btn-link" href="admin/categories">Anuluj</a>
+    </EditForm>
+}
+
+@code {
+    private CategoryForm? _form;
+    private ApiError? _error;
+    private bool _saving;
+    private ServerValidation? _serverValidation;
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private string Title => Id is null ? "Nowa kategoria" : "Edycja kategorii";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is not { } id)
+        {
+            _form = new CategoryForm();
+            return;
+        }
+
+        var result = await Api.GetCategoryAsync(id);
+        if (result.IsSuccess)
+        {
+            _form = CategoryForm.From(result.Value);
+        }
+        else
+        {
+            _error = result.Error;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        var result = Id is { } id
+            ? await Api.UpdateCategoryAsync(id, _form!)
+            : await Api.CreateCategoryAsync(_form!);
+        _saving = false;
+
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo("admin/categories");
+            return;
+        }
+
+        _error = result.Error;
+        _serverValidation?.Display(result.Error);
+    }
+}

@@ -77,6 +77,15 @@ Content-Type: application/json
   "isActive": true
 }
 
+### Admin - korekta stanu o różnicę (dostawa +10; ujemna wartość zdejmuje towar)
+POST {{baseUrl}}/api/admin/products/019a5a10-0000-7000-9000-000000000010/stock-adjustments
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "delta": 10
+}
+
 ### Admin - zamówienia ze statusem New
 GET {{baseUrl}}/api/admin/orders?status=New
 Authorization: Bearer {{accessToken}}

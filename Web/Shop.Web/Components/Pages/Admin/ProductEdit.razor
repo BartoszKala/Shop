@@ -1,0 +1,205 @@
+@page "/admin/products/new"
+@page "/admin/products/{Id:guid}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>@Title</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="admin/products">Produkty</a></li>
+        <li class="breadcrumb-item active" aria-current="page">@Title</li>
+    </ol>
+</nav>
+
+<h1>@Title</h1>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_form is not null)
+{
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="col-lg-8">
+        <DataAnnotationsValidator />
+        <ServerValidation @ref="_serverValidation" />
+
+        <div class="mb-3">
+            <label for="name" class="form-label">Nazwa</label>
+            <InputText id="name" @bind-Value="_form.Name" class="form-control" />
+            <ValidationMessage For="() => _form.Name" />
+        </div>
+        <div class="mb-3">
+            <label for="category" class="form-label">Kategoria</label>
+            <InputSelect id="category" @bind-Value="_form.CategoryId" class="form-select">
+                <option value="">— wybierz —</option>
+                @foreach (var category in _categories)
+                {
+                    <option value="@category.Id">@category.Name</option>
+                }
+            </InputSelect>
+            <ValidationMessage For="() => _form.CategoryId" />
+        </div>
+        <div class="row">
+            <div class="col-sm-6 mb-3">
+                <label for="price" class="form-label">Cena (zł)</label>
+                <InputNumber id="price" @bind-Value="_form.Price" class="form-control" step="0.01" min="0.01" />
+                <ValidationMessage For="() => _form.Price" />
+            </div>
+            <div class="col-sm-6 mb-3">
+                @if (_product is null)
+                {
+                    <label for="stock" class="form-label">Stan początkowy (szt.)</label>
+                    <InputNumber id="stock" @bind-Value="_form.Stock" class="form-control" min="0" />
+                    <ValidationMessage For="() => _form.Stock" />
+                }
+                else
+                {
+                    @* Stan zmienia się tylko korektą o różnicę (niżej) – zapis formularza nie nadpisze zamówień z czasu edycji *@
+                    <span class="form-label d-block">Stan magazynowy</span>
+                    <p class="form-control-plaintext">@_product.Stock szt.</p>
+                }
+            </div>
+        </div>
+        <div class="mb-3">
+            <label for="description" class="form-label">Opis</label>
+            <InputTextArea id="description" @bind-Value="_form.Description" class="form-control" rows="5" />
+            <ValidationMessage For="() => _form.Description" />
+        </div>
+        <div class="mb-3">
+            <label for="image" class="form-label">Adres obrazka</label>
+            <InputText id="image" @bind-Value="_form.ImageUrl" class="form-control" placeholder="https://…" />
+            <ValidationMessage For="() => _form.ImageUrl" />
+        </div>
+        <div class="form-check mb-3">
+            <InputCheckbox id="active" @bind-Value="_form.IsActive" class="form-check-input" />
+            <label for="active" class="form-check-label">Widoczny w sklepie</label>
+        </div>
+
+        @if (_product is not null)
+        {
+            <p class="text-muted small">Dodano @Format.Date(_product.CreatedAt), ostatnia zmiana @Format.Date(_product.UpdatedAt).</p>
+        }
+
+        <button type="submit" class="btn btn-primary" disabled="@_saving">Zapisz</button>
+        <a class="btn btn-link" href="admin/products">Anuluj</a>
+    </EditForm>
+}
+
+@if (_product is not null)
+{
+    <section class="col-lg-8 mt-4 pt-3 border-top">
+        <h2 class="h5">Korekta stanu magazynowego</h2>
+        <p class="text-muted small">
+            Wpisz różnicę: dodatnią po dostawie (np. 10), ujemną po inwentaryzacji lub uszkodzeniu (np. −2).
+            Zamówienia złożone w międzyczasie zostaną zachowane.
+        </p>
+
+        <ApiErrorAlert Error="_stockError" />
+        @if (_stockMessage is not null)
+        {
+            <p class="alert alert-success py-2">@_stockMessage</p>
+        }
+
+        <EditForm Model="_stockForm" OnValidSubmit="AdjustStockAsync" class="row g-2 align-items-start">
+            <DataAnnotationsValidator />
+            <ServerValidation @ref="_stockValidation" />
+            <div class="col-sm-4">
+                <label for="delta" class="visually-hidden">Zmiana stanu (szt.)</label>
+                <InputNumber id="delta" @bind-Value="_stockForm.Delta" class="form-control" placeholder="np. 10 lub -2" />
+                <ValidationMessage For="() => _stockForm.Delta" />
+            </div>
+            <div class="col-sm-auto">
+                <button type="submit" class="btn btn-outline-primary" disabled="@_saving">Zmień stan</button>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    private ProductForm? _form;
+    private ProductDto? _product;
+    private IReadOnlyList<CategoryDto> _categories = [];
+    private ApiError? _error;
+    private bool _saving;
+    private ServerValidation? _serverValidation;
+    private readonly StockAdjustmentForm _stockForm = new();
+    private ServerValidation? _stockValidation;
+    private ApiError? _stockError;
+    private string? _stockMessage;
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private string Title => Id is null ? "Nowy produkt" : "Edycja produktu";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var categories = await Api.GetCategoriesAsync();
+        if (!categories.IsSuccess)
+        {
+            _error = categories.Error;
+            return;
+        }
+        _categories = categories.Value;
+
+        if (Id is not { } id)
+        {
+            _form = new ProductForm();
+            return;
+        }
+
+        var product = await Api.GetProductAsync(id);
+        if (product.IsSuccess)
+        {
+            _product = product.Value;
+            _form = ProductForm.From(product.Value);
+        }
+        else
+        {
+            _error = product.Error;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        var result = Id is { } id
+            ? await Api.UpdateProductAsync(id, _form!)
+            : await Api.CreateProductAsync(_form!);
+        _saving = false;
+
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo("admin/products");
+            return;
+        }
+
+        _error = result.Error;
+        _serverValidation?.Display(result.Error);
+    }
+
+    private async Task AdjustStockAsync()
+    {
+        _stockError = null;
+        _stockMessage = null;
+        if (_stockForm.Delta is not { } delta || delta == 0)
+        {
+            _stockError = new ApiError(StatusCodes.Status400BadRequest, null, "Korekta musi być różna od zera.", new Dictionary<string, string[]>());
+            return;
+        }
+
+        _saving = true;
+        var result = await Api.AdjustStockAsync(_product!.Id, delta);
+        _saving = false;
+
+        if (result.IsSuccess)
+        {
+            _product = result.Value;
+            _stockMessage = $"Stan zmieniony o {delta:+#;-#} szt. Aktualnie: {result.Value.Stock} szt.";
+            _stockForm.Delta = null;
+            return;
+        }
+
+        _stockError = result.Error;
+        _stockValidation?.Display(result.Error);
+    }
+}

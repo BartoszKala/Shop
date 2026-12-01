@@ -67,13 +67,17 @@ builder.Services.AddOptions<RateLimitingOptions>().BindConfiguration(RateLimitin
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy(RateLimitPolicies.Auth, context =>
+    // Partycja po IP klienta: za Shop.Web (BFF) to adres z X-Forwarded-For, dlatego Shop.Web musi być w KnownProxies
+    options.AddPolicy(RateLimitPolicies.Auth, context => PerClientIp(context, limits => (limits.AuthPermitLimit, limits.AuthWindow)));
+    options.AddPolicy(RateLimitPolicies.Token, context => PerClientIp(context, limits => (limits.TokenPermitLimit, limits.TokenWindow)));
+
+    static RateLimitPartition<string> PerClientIp(HttpContext context, Func<RateLimitingOptions, (int PermitLimit, TimeSpan Window)> select)
     {
-        var limits = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
+        var (permitLimit, window) = select(context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value);
         return RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions { PermitLimit = limits.AuthPermitLimit, Window = limits.AuthWindow });
-    });
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = permitLimit, Window = window });
+    }
 });
 
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy

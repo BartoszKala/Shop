@@ -51,12 +51,14 @@ public sealed class AuthController(AuthService authService) : ControllerBase
         this.ToActionResult(await authService.LoginWithRecoveryCodeAsync(request, ct));
 
     [HttpPost("refresh")]
+    [EnableRateLimiting(RateLimitPolicies.Token)]
     [ProducesResponseType<AuthTokensResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<AuthTokensResponse>> Refresh(RefreshTokenRequest request, CancellationToken ct) =>
         this.ToActionResult(await authService.RefreshAsync(request, ct));
 
     [HttpPost("logout")]
+    [EnableRateLimiting(RateLimitPolicies.Token)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> Logout(RefreshTokenRequest request, CancellationToken ct) =>
         this.ToNoContent(await authService.LogoutAsync(request, ct));

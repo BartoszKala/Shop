@@ -19,7 +19,7 @@ public sealed class ProductService(
     public async Task<Result<ProductResponse>> GetAsync(ProductId id, bool includeInactive, CancellationToken ct) =>
         await products.GetAsync(id, includeInactive, ct) is { } product ? product : ProductErrors.NotFound;
 
-    public async Task<Result<ProductResponse>> CreateAsync(ProductRequest request, CancellationToken ct)
+    public async Task<Result<ProductResponse>> CreateAsync(CreateProductRequest request, CancellationToken ct)
     {
         if (!await categories.ExistsAsync(request.CategoryId, ct))
         {
@@ -43,16 +43,16 @@ public sealed class ProductService(
         return await SaveAndGetAsync(created.Value.Id, ct);
     }
 
+    /// <summary>
+    /// Edycja danych katalogowych. Stan magazynowy zostaje bez zmian – zamówienie złożone w trakcie edycji nie zostanie
+    /// nadpisane. Gdy zamówienie trafi dokładnie między odczyt a zapis, token współbieżności zwróci konflikt (409).
+    /// </summary>
     public async Task<Result<ProductResponse>> UpdateAsync(ProductId id, ProductRequest request, CancellationToken ct)
     {
         var product = await products.FindAsync(id, ct);
         if (product is null)
         {
             return ProductErrors.NotFound;
-        }
-        if (product.CategoryId != request.CategoryId && !await categories.ExistsAsync(request.CategoryId, ct))
-        {
-            return ProductErrors.CategoryNotFound;
         }
 
         var price = Money.Create(request.Price, nameof(request.Price));
@@ -61,11 +61,55 @@ public sealed class ProductService(
             return price.Error;
         }
 
-        var updated = product.Update(request.CategoryId, request.Name, request.Description, price.Value, request.Stock,
-            request.ImageUrl, request.IsActive, timeProvider.GetUtcNow());
-        if (!updated.IsSuccess)
+        // Błąd walidacji zostawia encję zmienioną tylko w pamięci – bez SaveChanges nic nie trafia do bazy
+        var now = timeProvider.GetUtcNow();
+        var details = product.UpdateDetails(request.Name, request.Description, request.ImageUrl, now);
+        if (!details.IsSuccess)
         {
-            return updated.Error;
+            return details.Error;
+        }
+
+        var priced = product.ChangePrice(price.Value, now);
+        if (!priced.IsSuccess)
+        {
+            return priced.Error;
+        }
+
+        if (product.CategoryId != request.CategoryId)
+        {
+            if (!await categories.ExistsAsync(request.CategoryId, ct))
+            {
+                return ProductErrors.CategoryNotFound;
+            }
+
+            product.MoveToCategory(request.CategoryId, now);
+        }
+
+        if (request.IsActive && !product.IsActive)
+        {
+            product.Activate(now);
+        }
+        else if (!request.IsActive && product.IsActive)
+        {
+            product.Deactivate(now);
+        }
+
+        return await SaveAndGetAsync(id, ct);
+    }
+
+    /// <summary>Korekta stanu o różnicę – bezpieczna przy równoległych zamówieniach, w odróżnieniu od ustawienia wartości.</summary>
+    public async Task<Result<ProductResponse>> AdjustStockAsync(ProductId id, AdjustStockRequest request, CancellationToken ct)
+    {
+        var product = await products.FindAsync(id, ct);
+        if (product is null)
+        {
+            return ProductErrors.NotFound;
+        }
+
+        var adjusted = product.AdjustStock(request.Delta, timeProvider.GetUtcNow());
+        if (!adjusted.IsSuccess)
+        {
+            return adjusted.Error;
         }
 
         return await SaveAndGetAsync(id, ct);
