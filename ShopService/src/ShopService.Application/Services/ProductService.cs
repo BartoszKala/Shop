@@ -32,11 +32,20 @@ public sealed class ProductService(
             return price.Error;
         }
 
+        var now = timeProvider.GetUtcNow();
         var created = Product.Create(request.CategoryId, request.Name, request.Description, price.Value, request.Stock,
-            request.ImageUrl, request.IsActive, timeProvider.GetUtcNow());
+            request.ImageUrl, request.IsActive, now);
         if (!created.IsSuccess)
         {
             return created.Error;
+        }
+
+        var promoted = created.Value.SetPromotion(
+            request.PromotionType, request.PromotionDiscountPercent, request.PromotionCode,
+            request.PromotionStartsAt, request.PromotionEndsAt, now);
+        if (!promoted.IsSuccess)
+        {
+            return promoted.Error;
         }
 
         products.Add(created.Value);
@@ -92,6 +101,14 @@ public sealed class ProductService(
         else if (!request.IsActive && product.IsActive)
         {
             product.Deactivate(now);
+        }
+
+        var promoted = product.SetPromotion(
+            request.PromotionType, request.PromotionDiscountPercent, request.PromotionCode,
+            request.PromotionStartsAt, request.PromotionEndsAt, now);
+        if (!promoted.IsSuccess)
+        {
+            return promoted.Error;
         }
 
         return await SaveAndGetAsync(id, ct);

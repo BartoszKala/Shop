@@ -1,9 +1,10 @@
 using System.Text;
 using IdentityService.Contracts;
+using IdentityService.Infrastructure.Outbox;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 
-namespace IdentityService.Infrastructure.Outbox;
+namespace IdentityService.Infrastructure.Messaging;
 
 public interface IIntegrationEventSender
 {

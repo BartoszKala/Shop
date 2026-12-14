@@ -1,0 +1,913 @@
+@page "/settings"
+@page "/admin/settings"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject AccountApiClient AccountApi
+@inject IJSRuntime JS
+
+<PageTitle>Ustawienia</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="mb-0">Ustawienia</h1>
+        <div class="text-muted small">Wygląd panelu, konto, zmiana e-maila/hasła, 2FA i aktywne sesje</div>
+    </div>
+</div>
+
+<ul class="nav nav-pills mb-4">
+    <li class="nav-item">
+        <button type="button" class="nav-link @(_tab == "appearance" ? "active" : null)" @onclick='() => SelectTabAsync("appearance")'>
+            Wygląd i układ
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class="nav-link @(_tab == "account" ? "active" : null)" @onclick='() => SelectTabAsync("account")'>
+            Konto, e-mail i hasło
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class="nav-link @(_tab == "security" ? "active" : null)" @onclick='() => SelectTabAsync("security")'>
+            Uwierzytelnianie 2FA
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class="nav-link @(_tab == "sessions" ? "active" : null)" @onclick='() => SelectTabAsync("sessions")'>
+            Sesje i bezpieczeństwo
+        </button>
+    </li>
+</ul>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_tab == "appearance")
+{
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="card p-4 h-100">
+                <h2 class="h5 mb-3">Motyw i kolory</h2>
+
+                <div class="mb-4">
+                    <div class="form-label fw-semibold">Tryb kolorystyczny</div>
+                    <div class="btn-group w-100" role="group" aria-label="Tryb kolorystyczny">
+                        <button type="button" class="btn @(_ui.Theme == "light" ? "btn-primary" : "btn-outline-secondary")"
+                                @onclick='() => SetThemeAsync("light")'>
+                            Jasny
+                        </button>
+                        <button type="button" class="btn @(_ui.Theme == "dark" ? "btn-primary" : "btn-outline-secondary")"
+                                @onclick='() => SetThemeAsync("dark")'>
+                            Ciemny
+                        </button>
+                        <button type="button" class="btn @(_ui.Theme == "system" ? "btn-primary" : "btn-outline-secondary")"
+                                @onclick='() => SetThemeAsync("system")'>
+                            Systemowy
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="form-label fw-semibold">Kolor akcentu</div>
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach (var opt in AccentOptions)
+                        {
+                            <button type="button"
+                                    class="btn btn-sm @(_ui.Accent == opt.Key ? "btn-primary" : "btn-outline-secondary")"
+                                    @onclick="() => SetAccentAsync(opt.Key)">
+                                <span style="display:inline-block;width:10px;height:10px;border-radius:999px;background:@opt.Color;margin-right:6px;"></span>
+                                @opt.Label
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card p-4 h-100">
+                <h2 class="h5 mb-3">Układ i wygoda pracy</h2>
+
+                <div class="mb-4">
+                    <div class="form-label fw-semibold">Położenie paska bocznego (desktop)</div>
+                    <div class="btn-group w-100" role="group" aria-label="Położenie paska bocznego">
+                        <button type="button" class="btn @(_ui.SidebarPosition == "left" ? "btn-primary" : "btn-outline-secondary")"
+                                @onclick='() => SetSidebarPositionAsync("left")'>
+                            Po lewej stronie
+                        </button>
+                        <button type="button" class="btn @(_ui.SidebarPosition == "right" ? "btn-primary" : "btn-outline-secondary")"
+                                @onclick='() => SetSidebarPositionAsync("right")'>
+                            Po prawej stronie
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <div class="form-label fw-semibold">Gęstość tabel i kart</div>
+                    <div class="btn-group w-100" role="group" aria-label="Gęstość tabel">
+                        <button type="button" class="btn @(_ui.Density == "comfortable" ? "btn-primary" : "btn-outline-secondary")"
+                                @onclick='() => SetDensityAsync("comfortable")'>
+                            Standardowa
+                        </button>
+                        <button type="button" class="btn @(_ui.Density == "compact" ? "btn-primary" : "btn-outline-secondary")"
+                                @onclick='() => SetDensityAsync("compact")'>
+                            Kompaktowa
+                        </button>
+                    </div>
+                </div>
+
+                <div class="pt-3 border-top">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="fw-semibold small">Zapisane filtry i sortowania list</div>
+                            <div class="text-muted small">Resetuje zapamiętane filtry na listach produktów, kategorii, zamówień i kodów.</div>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="ClearSavedFiltersAsync">
+                            Wyczyść filtry
+                        </button>
+                    </div>
+                    @if (_uiMessage is not null)
+                    {
+                        <div class="alert alert-success py-2 mt-2 mb-0 small">@_uiMessage</div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+else if (_tab == "account")
+{
+    @if (_profile is null && _error is null)
+    {
+        <p><em>Wczytywanie danych konta…</em></p>
+    }
+    else if (_profile is not null)
+    {
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <div class="card p-4 mb-3">
+                    <h2 class="h5 mb-3">Profil konta</h2>
+                    <div class="mb-3 small text-muted">
+                        <div><strong>Obecny e-mail:</strong> @_profile.Email @(_profile.EmailConfirmed ? "(potwierdzony)" : "(niepotwierdzony)")</div>
+                        <div><strong>Role:</strong> @string.Join(", ", _profile.Roles)</div>
+                        <div><strong>Konto utworzone:</strong> @Format.Date(_profile.CreatedAt)</div>
+                    </div>
+
+                    <ApiErrorAlert Error="_profileError" />
+                    @if (_profileMessage is not null)
+                    {
+                        <div class="alert alert-success py-2 small">@_profileMessage</div>
+                    }
+
+                    <EditForm Model="_profileForm" OnValidSubmit="SaveProfileAsync">
+                        <DataAnnotationsValidator />
+                        <ServerValidation @ref="_profileValidation" />
+                        <div class="mb-3">
+                            <label for="firstName" class="form-label">Imię</label>
+                            <InputText id="firstName" @bind-Value="_profileForm.FirstName" class="form-control" />
+                            <ValidationMessage For="() => _profileForm.FirstName" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="lastName" class="form-label">Nazwisko</label>
+                            <InputText id="lastName" @bind-Value="_profileForm.LastName" class="form-control" />
+                            <ValidationMessage For="() => _profileForm.LastName" />
+                        </div>
+                        <button type="submit" class="btn btn-primary" disabled="@_busy">Zapisz profil</button>
+                    </EditForm>
+                </div>
+
+                <div class="card p-4">
+                    <h2 class="h5 mb-2">Zmiana adresu e-mail</h2>
+                    <p class="text-muted small">Na nowy adres wyślemy link potwierdzający (w trybie deweloperskim wiadomość trafi do Mailpita).</p>
+
+                    <ApiErrorAlert Error="_emailError" />
+                    @if (_emailMessage is not null)
+                    {
+                        <div class="alert alert-success py-2 small">@_emailMessage</div>
+                    }
+
+                    <EditForm Model="_emailForm" OnValidSubmit="ChangeEmailAsync">
+                        <DataAnnotationsValidator />
+                        <ServerValidation @ref="_emailValidation" />
+                        <div class="mb-3">
+                            <label for="newEmail" class="form-label">Nowy adres e-mail</label>
+                            <InputText id="newEmail" @bind-Value="_emailForm.NewEmail" class="form-control" autocomplete="email" />
+                            <ValidationMessage For="() => _emailForm.NewEmail" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="emailPassword" class="form-label">Obecne hasło</label>
+                            <InputText id="emailPassword" type="password" @bind-Value="_emailForm.Password" class="form-control" autocomplete="current-password" />
+                            <ValidationMessage For="() => _emailForm.Password" />
+                        </div>
+                        <button type="submit" class="btn btn-outline-primary" disabled="@_busy">Wyślij link potwierdzający</button>
+                    </EditForm>
+                </div>
+            </div>
+
+            <div class="col-lg-6">
+                <div class="card p-4">
+                    <h2 class="h5 mb-2">Zmiana hasła</h2>
+                    <p class="text-muted small">Po zmianie hasła pozostałe aktywne sesje zostaną wylogowane, a bieżąca sesja zostanie odświeżona.</p>
+
+                    <ApiErrorAlert Error="_passwordError" />
+                    @if (_passwordMessage is not null)
+                    {
+                        <div class="alert alert-success py-2 small">@_passwordMessage</div>
+                    }
+
+                    <EditForm Model="_passwordForm" OnValidSubmit="ChangePasswordAsync">
+                        <DataAnnotationsValidator />
+                        <ServerValidation @ref="_passwordValidation" />
+                        <div class="mb-3">
+                            <label for="currentPassword" class="form-label">Obecne hasło</label>
+                            <InputText id="currentPassword" type="password" @bind-Value="_passwordForm.CurrentPassword" class="form-control" autocomplete="current-password" />
+                            <ValidationMessage For="() => _passwordForm.CurrentPassword" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="newPassword" class="form-label">Nowe hasło</label>
+                            <InputText id="newPassword" type="password" @bind-Value="_passwordForm.NewPassword" class="form-control" autocomplete="new-password" />
+                            <ValidationMessage For="() => _passwordForm.NewPassword" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="confirmPassword" class="form-label">Powtórz nowe hasło</label>
+                            <InputText id="confirmPassword" type="password" @bind-Value="_passwordForm.ConfirmPassword" class="form-control" autocomplete="new-password" />
+                            <ValidationMessage For="() => _passwordForm.ConfirmPassword" />
+                        </div>
+                        <button type="submit" class="btn btn-primary" disabled="@_busy">Zmień hasło</button>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    }
+}
+else if (_tab == "security")
+{
+    @if (_twoFactorStatus is null && _error is null)
+    {
+        <p><em>Wczytywanie ustawień 2FA…</em></p>
+    }
+    else if (_twoFactorStatus is not null)
+    {
+        <div class="row g-3">
+            <div class="col-lg-8">
+                <div class="card p-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div>
+                            <h2 class="h5 mb-1">Uwierzytelnianie dwuskładnikowe (2FA)</h2>
+                            <div class="small text-muted">Dodatkowy jednorazowy kod z aplikacji Authenticator przy logowaniu.</div>
+                        </div>
+                        @if (_twoFactorStatus.IsEnabled)
+                        {
+                            <span class="badge text-bg-success fs-6">Włączone</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-secondary fs-6">Wyłączone</span>
+                        }
+                    </div>
+
+                    <ApiErrorAlert Error="_twoFactorError" />
+                    @if (_twoFactorMessage is not null)
+                    {
+                        <div class="alert alert-success py-2 small">@_twoFactorMessage</div>
+                    }
+
+                    @if (_recoveryCodes is { Count: > 0 })
+                    {
+                        <div class="alert alert-warning">
+                            <div class="fw-semibold mb-1">Zapisz swoje jednorazowe kody zapasowe w bezpiecznym miejscu:</div>
+                            <p class="small mb-2">Każdego kodu można użyć raz, gdy nie masz dostępu do aplikacji Authenticator.</p>
+                            <div class="row row-cols-2 row-cols-sm-5 g-2">
+                                @foreach (var rec in _recoveryCodes)
+                                {
+                                    <div class="col">
+                                        <span class="promo-code-chip w-100 justify-content-center">@rec</span>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    @if (!_twoFactorStatus.IsEnabled)
+                    {
+                        if (_setup is null)
+                        {
+                            <p class="small text-muted">
+                                Po kliknięciu wygenerujemy klucz oraz kod QR do zeskanowania np. w Google Authenticator, Microsoft Authenticator lub 1Password.
+                            </p>
+                            <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="StartTwoFactorSetupAsync">
+                                Skonfiguruj 2FA (aplikacja Authenticator)
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="row g-3 align-items-center mt-1">
+                                <div class="col-sm-auto text-center">
+                                    <img src="@_setup.QrCodeImage" alt="Kod QR do aplikacji Authenticator"
+                                         class="border rounded p-2 bg-white" style="width: 190px; height: 190px;" />
+                                </div>
+                                <div class="col-sm">
+                                    <p class="small mb-2">
+                                        1. Zeskanuj kod QR w aplikacji Authenticator lub wpisz klucz ręcznie:
+                                    </p>
+                                    <div class="p-2 rounded border font-monospace small mb-3 user-select-all">@_setup.SharedKey</div>
+
+                                    <EditForm Model="_enableTwoFactorForm" OnValidSubmit="EnableTwoFactorAsync">
+                                        <DataAnnotationsValidator />
+                                        <ServerValidation @ref="_twoFactorValidation" />
+                                        <div class="mb-3">
+                                            <label for="totpCode" class="form-label">2. Wpisz 6-cyfrowy kod z aplikacji</label>
+                                            <InputText id="totpCode" @bind-Value="_enableTwoFactorForm.Code"
+                                                       class="form-control font-monospace" inputmode="numeric" placeholder="000000" />
+                                            <ValidationMessage For="() => _enableTwoFactorForm.Code" />
+                                        </div>
+                                        <div class="d-flex gap-2">
+                                            <button type="submit" class="btn btn-primary" disabled="@_busy">Włącz 2FA</button>
+                                            <button type="button" class="btn btn-outline-secondary" disabled="@_busy"
+                                                    @onclick="() => _setup = null">
+                                                Anuluj
+                                            </button>
+                                        </div>
+                                    </EditForm>
+                                </div>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <p class="small text-muted">
+                            Pozostała liczba kodów zapasowych: <strong>@_twoFactorStatus.RecoveryCodesLeft</strong>.
+                        </p>
+
+                        <EditForm Model="_twoFactorPasswordForm" OnValidSubmit="RegenerateRecoveryCodesAsync" class="mb-4 pb-3 border-bottom">
+                            <DataAnnotationsValidator />
+                            <div class="row g-2 align-items-end">
+                                <div class="col-sm-6">
+                                    <label for="regenPassword" class="form-label">Potwierdź hasłem, aby wygenerować nowe kody zapasowe</label>
+                                    <InputText id="regenPassword" type="password" @bind-Value="_twoFactorPasswordForm.Password" class="form-control" />
+                                    <ValidationMessage For="() => _twoFactorPasswordForm.Password" />
+                                </div>
+                                <div class="col-sm-auto">
+                                    <button type="submit" class="btn btn-outline-primary" disabled="@_busy">Nowe kody zapasowe</button>
+                                </div>
+                            </div>
+                        </EditForm>
+
+                        <EditForm Model="_disableTwoFactorForm" OnValidSubmit="DisableTwoFactorAsync">
+                            <DataAnnotationsValidator />
+                            <div class="row g-2 align-items-end">
+                                <div class="col-sm-6">
+                                    <label for="disablePassword" class="form-label">Potwierdź hasłem, aby wyłączyć 2FA</label>
+                                    <InputText id="disablePassword" type="password" @bind-Value="_disableTwoFactorForm.Password" class="form-control" />
+                                    <ValidationMessage For="() => _disableTwoFactorForm.Password" />
+                                </div>
+                                <div class="col-sm-auto">
+                                    <button type="submit" class="btn btn-outline-danger" disabled="@_busy">Wyłącz 2FA</button>
+                                </div>
+                            </div>
+                        </EditForm>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+}
+else if (_tab == "sessions")
+{
+    <div class="row g-3">
+        <div class="col-12">
+            <div class="card mb-3">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span>Aktywne sesje i urządzenia</span>
+                    @if (_sessions is { Count: > 1 })
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="RevokeOtherSessionsAsync">
+                            Wyloguj wszystkie inne urządzenia
+                        </button>
+                    }
+                </div>
+                <div class="table-responsive">
+                    @if (_sessions is null)
+                    {
+                        <p class="p-3 mb-0"><em>Wczytywanie sesji…</em></p>
+                    }
+                    else if (_sessions.Count == 0)
+                    {
+                        <p class="p-3 mb-0 text-muted">Brak aktywnych sesji.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Urządzenie</th>
+                                    <th>IP</th>
+                                    <th>Rozpoczęta</th>
+                                    <th>Ostatnia aktywność</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var s in _sessions)
+                                {
+                                    <tr>
+                                        <td>
+                                            @if (s.IsCurrent)
+                                            {
+                                                <span class="badge text-bg-success me-1">Bieżąca</span>
+                                            }
+                                            <span class="small">@(s.UserAgent ?? "Nieznane urządzenie")</span>
+                                        </td>
+                                        <td class="font-monospace small">@(s.IpAddress ?? "—")</td>
+                                        <td class="small text-nowrap">@Format.Date(s.StartedAt)</td>
+                                        <td class="small text-nowrap">@Format.Date(s.LastActiveAt)</td>
+                                        <td class="text-end">
+                                            @if (!s.IsCurrent)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy"
+                                                        @onclick="() => RevokeSessionAsync(s)">
+                                                    Wyloguj
+                                                </button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">Historia zdarzeń bezpieczeństwa</div>
+                <div class="table-responsive">
+                    @if (_events is null)
+                    {
+                        <p class="p-3 mb-0"><em>Wczytywanie historii…</em></p>
+                    }
+                    else if (_events.Items.Count == 0)
+                    {
+                        <p class="p-3 mb-0 text-muted">Brak zarejestrowanych zdarzeń.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Data</th>
+                                    <th>Zdarzenie</th>
+                                    <th>IP</th>
+                                    <th>Szczegóły</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var ev in _events.Items)
+                                {
+                                    <tr>
+                                        <td class="small text-nowrap">@Format.Date(ev.OccurredAt)</td>
+                                        <td>
+                                            <span class="fw-semibold">@FormatEventType(ev.Type)</span>
+                                            @if (ev.PerformedByAnotherUser)
+                                            {
+                                                <span class="badge text-bg-warning ms-1">Admin</span>
+                                            }
+                                        </td>
+                                        <td class="font-monospace small">@(ev.IpAddress ?? "—")</td>
+                                        <td class="small text-muted">@(ev.Details ?? ev.UserAgent ?? "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+
+            @if (_events is not null)
+            {
+                <Pager Page="_events.Page"
+                       TotalPages="_events.TotalPages"
+                       TotalCount="_events.TotalCount"
+                       PageChanged="LoadEventsPageAsync" />
+            }
+        </div>
+    </div>
+}
+
+<ConfirmDialog @ref="_dialog" />
+
+@code {
+    private static readonly (string Key, string Label, string Color)[] AccentOptions =
+    [
+        ("indigo", "Indygo", "#4f46e5"),
+        ("emerald", "Szmaragd", "#059669"),
+        ("blue", "Błękit", "#2563eb"),
+        ("rose", "Róż", "#e11d48")
+    ];
+
+    private ConfirmDialog? _dialog;
+
+    private string _tab = "appearance";
+    private bool _busy;
+    private ApiError? _error;
+    private UiPrefs _ui = new("light", "light", "left", "comfortable", "indigo");
+    private string? _uiMessage;
+
+    private UserProfileDto? _profile;
+    private ProfileForm _profileForm = new();
+    private ServerValidation? _profileValidation;
+    private ApiError? _profileError;
+    private string? _profileMessage;
+
+    private readonly ChangePasswordForm _passwordForm = new();
+    private ServerValidation? _passwordValidation;
+    private ApiError? _passwordError;
+    private string? _passwordMessage;
+
+    private readonly ChangeEmailForm _emailForm = new();
+    private ServerValidation? _emailValidation;
+    private ApiError? _emailError;
+    private string? _emailMessage;
+
+    private TwoFactorStatusDto? _twoFactorStatus;
+    private AuthenticatorSetupDto? _setup;
+    private IReadOnlyList<string>? _recoveryCodes;
+    private readonly EnableTwoFactorForm _enableTwoFactorForm = new();
+    private readonly ConfirmPasswordForm _twoFactorPasswordForm = new();
+    private readonly ConfirmPasswordForm _disableTwoFactorForm = new();
+    private ServerValidation? _twoFactorValidation;
+    private ApiError? _twoFactorError;
+    private string? _twoFactorMessage;
+
+    private IReadOnlyList<SessionDto>? _sessions;
+    private PagedResponse<SecurityEventDto>? _events;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _ui = await JS.InvokeAsync<UiPrefs>("shopUi.get");
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+        }
+    }
+
+    private async Task SelectTabAsync(string tab)
+    {
+        _tab = tab;
+        _error = null;
+        _uiMessage = null;
+
+        if (tab == "account" && _profile is null)
+        {
+            await LoadProfileAsync();
+        }
+        else if (tab == "security" && _twoFactorStatus is null)
+        {
+            await LoadTwoFactorStatusAsync();
+        }
+        else if (tab == "sessions")
+        {
+            await LoadSessionsAndEventsAsync(1);
+        }
+    }
+
+    private async Task SetThemeAsync(string theme) => _ui = await JS.InvokeAsync<UiPrefs>("shopUi.setTheme", theme);
+
+    private async Task SetSidebarPositionAsync(string pos) => _ui = await JS.InvokeAsync<UiPrefs>("shopUi.setSidebarPosition", pos);
+
+    private async Task SetDensityAsync(string density) => _ui = await JS.InvokeAsync<UiPrefs>("shopUi.setDensity", density);
+
+    private async Task SetAccentAsync(string accent) => _ui = await JS.InvokeAsync<UiPrefs>("shopUi.setAccent", accent);
+
+    private async Task ClearSavedFiltersAsync()
+    {
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Wyczyścić zapisane filtry?",
+                "Wszystkie zapamiętane filtry, wyszukiwania i sortowania na listach wrócą do ustawień domyślnych.",
+                confirmText: "Wyczyść filtry",
+                tone: DialogTone.Warning))
+        {
+            return;
+        }
+
+        var count = await JS.InvokeAsync<int>("shopUi.clearSavedFilters");
+        _uiMessage = count > 0
+            ? $"Wyczyszczono zapisane filtry ({count})."
+            : "Brak zapisanych filtrów do wyczyszczenia.";
+    }
+
+    private async Task LoadProfileAsync()
+    {
+        var result = await AccountApi.GetProfileAsync();
+        _error = result.Error;
+        if (result.IsSuccess)
+        {
+            _profile = result.Value;
+            _profileForm = ProfileForm.From(result.Value);
+        }
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        _profileError = null;
+        _profileMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.UpdateProfileAsync(_profileForm);
+            if (result.IsSuccess)
+            {
+                _profile = result.Value;
+                _profileForm = ProfileForm.From(result.Value);
+                _profileMessage = "Dane profilu zostały zapisane.";
+                return;
+            }
+
+            _profileError = result.Error;
+            _profileValidation?.Display(result.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        _passwordError = null;
+        _passwordMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.ChangePasswordAsync(_passwordForm);
+            if (result.IsSuccess)
+            {
+                _passwordForm.CurrentPassword = string.Empty;
+                _passwordForm.NewPassword = string.Empty;
+                _passwordForm.ConfirmPassword = string.Empty;
+                _passwordMessage = "Hasło zostało zmienione.";
+                return;
+            }
+
+            _passwordError = result.Error;
+            _passwordValidation?.Display(result.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ChangeEmailAsync()
+    {
+        _emailError = null;
+        _emailMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.ChangeEmailAsync(_emailForm);
+            if (result.IsSuccess)
+            {
+                _emailForm.Password = string.Empty;
+                _emailMessage = result.Value.Message;
+                return;
+            }
+
+            _emailError = result.Error;
+            _emailValidation?.Display(result.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task LoadTwoFactorStatusAsync()
+    {
+        var result = await AccountApi.GetTwoFactorStatusAsync();
+        _error = result.Error;
+        _twoFactorStatus = result.IsSuccess ? result.Value : null;
+    }
+
+    private async Task StartTwoFactorSetupAsync()
+    {
+        _twoFactorError = null;
+        _twoFactorMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.SetupAuthenticatorAsync();
+            if (result.IsSuccess)
+            {
+                _setup = result.Value;
+            }
+            else
+            {
+                _twoFactorError = result.Error;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task EnableTwoFactorAsync()
+    {
+        _twoFactorError = null;
+        _twoFactorMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.EnableTwoFactorAsync(_enableTwoFactorForm.Code);
+            if (result.IsSuccess)
+            {
+                _setup = null;
+                _enableTwoFactorForm.Code = string.Empty;
+                _recoveryCodes = result.Value.RecoveryCodes;
+                _twoFactorMessage = "Uwierzytelnianie dwuskładnikowe (2FA) zostało włączone.";
+                await LoadTwoFactorStatusAsync();
+                return;
+            }
+
+            _twoFactorError = result.Error;
+            _twoFactorValidation?.Display(result.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RegenerateRecoveryCodesAsync()
+    {
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Wygenerować nowe kody zapasowe?",
+                "Poprzednie kody zapasowe natychmiast przestaną działać.",
+                confirmText: "Wygeneruj nowe kody",
+                tone: DialogTone.Warning,
+                details: "Zapisz nową listę kodów w bezpiecznym miejscu."))
+        {
+            return;
+        }
+
+        _twoFactorError = null;
+        _twoFactorMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.RegenerateRecoveryCodesAsync(_twoFactorPasswordForm.Password);
+            _twoFactorPasswordForm.Password = string.Empty;
+
+            if (result.IsSuccess)
+            {
+                _recoveryCodes = result.Value.RecoveryCodes;
+                _twoFactorMessage = "Wygenerowano nowe kody zapasowe (poprzednie przestały działać).";
+                await LoadTwoFactorStatusAsync();
+                return;
+            }
+
+            _twoFactorError = result.Error;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DisableTwoFactorAsync()
+    {
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Wyłączyć uwierzytelnianie 2FA?",
+                "Twoje konto będzie chronione wyłącznie hasłem.",
+                confirmText: "Wyłącz 2FA",
+                tone: DialogTone.Danger,
+                details: "Obecny klucz aplikacji Authenticator oraz kody zapasowe zostaną unieważnione."))
+        {
+            return;
+        }
+
+        _twoFactorError = null;
+        _twoFactorMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.DisableTwoFactorAsync(_disableTwoFactorForm.Password);
+            _disableTwoFactorForm.Password = string.Empty;
+
+            if (result.IsSuccess)
+            {
+                _recoveryCodes = null;
+                _twoFactorMessage = result.Value.Message;
+                await LoadTwoFactorStatusAsync();
+                return;
+            }
+
+            _twoFactorError = result.Error;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task LoadSessionsAndEventsAsync(int eventsPage)
+    {
+        var sessionsTask = AccountApi.GetSessionsAsync();
+        var eventsTask = AccountApi.GetSecurityEventsAsync(eventsPage, 10);
+        await Task.WhenAll(sessionsTask, eventsTask);
+
+        _error = sessionsTask.Result.Error ?? eventsTask.Result.Error;
+        _sessions = sessionsTask.Result.IsSuccess ? sessionsTask.Result.Value : null;
+        _events = eventsTask.Result.IsSuccess ? eventsTask.Result.Value : null;
+    }
+
+    private async Task LoadEventsPageAsync(int page)
+    {
+        var result = await AccountApi.GetSecurityEventsAsync(page, 10);
+        _error = result.Error;
+        if (result.IsSuccess)
+        {
+            _events = result.Value;
+        }
+    }
+
+    private async Task RevokeSessionAsync(SessionDto session)
+    {
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Wylogować to urządzenie?",
+                "Wybrana sesja zostanie natychmiast zakończona.",
+                confirmText: "Wyloguj urządzenie",
+                tone: DialogTone.Warning,
+                details: $"{session.UserAgent ?? "Nieznane urządzenie"} (IP: {session.IpAddress ?? "nieznane"})"))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.RevokeSessionAsync(session.Id);
+            _error = result.Error;
+            if (result.IsSuccess)
+            {
+                await LoadSessionsAndEventsAsync(_events?.Page ?? 1);
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RevokeOtherSessionsAsync()
+    {
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Wylogować wszystkie inne urządzenia?",
+                "Wszystkie pozostałe aktywne sesje zostaną natychmiast zakończone.",
+                confirmText: "Wyloguj wszystkie",
+                tone: DialogTone.Danger,
+                details: "Twoja bieżąca sesja pozostanie aktywna."))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.RevokeOtherSessionsAsync();
+            _error = result.Error;
+            if (result.IsSuccess)
+            {
+                await LoadSessionsAndEventsAsync(_events?.Page ?? 1);
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string FormatEventType(string type) => type switch
+    {
+        "Registered" => "Rejestracja konta",
+        "EmailConfirmed" => "Potwierdzenie e-maila",
+        "LoginSucceeded" => "Logowanie",
+        "LoginFailed" => "Nieudane logowanie",
+        "AccountLocked" => "Blokada konta",
+        "PasswordChanged" => "Zmiana hasła",
+        "PasswordResetRequested" => "Prośba o reset hasła",
+        "PasswordReset" => "Reset hasła",
+        "EmailChangeRequested" => "Prośba o zmianę e-maila",
+        "EmailChanged" => "Zmiana e-maila",
+        "TwoFactorEnabled" => "Włączenie 2FA",
+        "TwoFactorDisabled" => "Wyłączenie 2FA",
+        "RecoveryCodesRegenerated" => "Nowe kody zapasowe",
+        "SessionRevoked" => "Wylogowanie sesji",
+        "AllSessionsRevoked" => "Wylogowanie wszystkich sesji",
+        "RefreshTokenReuseDetected" => "Wykryto ponowne użycie tokenu",
+        _ => type
+    };
+
+    private sealed record UiPrefs(string Theme, string EffectiveTheme, string SidebarPosition, string Density, string Accent);
+}

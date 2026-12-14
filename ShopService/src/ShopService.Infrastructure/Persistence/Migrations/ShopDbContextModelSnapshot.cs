@@ -18,7 +18,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -80,10 +80,84 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ShopService.Domain.Entities.DiscountCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AssignedEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DiscountType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal>("DiscountValue")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<DateTimeOffset?>("EndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("MaxUses")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("StartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UsedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("DiscountCodes");
+                });
+
             modelBuilder.Entity("ShopService.Domain.Entities.Order", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
+
+                    b.Property<decimal>("AdminDiscount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("AdminDiscountReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AppliedPromoCode")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -97,10 +171,18 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<decimal>("PromoDiscount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<decimal>("Subtotal")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<decimal>("Total")
                         .HasPrecision(12, 2)
@@ -111,6 +193,12 @@ namespace ShopService.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.ComplexProperty(typeof(Dictionary<string, object>), "ShippingAddress", "ShopService.Domain.Entities.Order.ShippingAddress#ShippingAddress", b1 =>
                         {
@@ -223,6 +311,26 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)");
 
+                    b.Property<string>("PromotionCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int?>("PromotionDiscountPercent")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("PromotionEndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("PromotionStartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PromotionType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("None");
+
                     b.Property<int>("Stock")
                         .HasColumnType("integer");
 
@@ -253,6 +361,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Słuchawki bezprzewodowe",
                             Price = 349.99m,
+                            PromotionType = "None",
                             Stock = 25,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -265,6 +374,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Smartfon 128 GB",
                             Price = 1299.00m,
+                            PromotionType = "None",
                             Stock = 10,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -277,6 +387,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Ładowarka USB-C 65 W",
                             Price = 129.90m,
+                            PromotionType = "None",
                             Stock = 60,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -289,6 +400,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Wiedźmin. Ostatnie życzenie",
                             Price = 39.90m,
+                            PromotionType = "None",
                             Stock = 40,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -301,6 +413,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Czysty kod",
                             Price = 89.00m,
+                            PromotionType = "None",
                             Stock = 15,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -313,6 +426,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Pan Tadeusz",
                             Price = 24.99m,
+                            PromotionType = "None",
                             Stock = 30,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -325,6 +439,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Ekspres przelewowy",
                             Price = 219.00m,
+                            PromotionType = "None",
                             Stock = 12,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -337,6 +452,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Zestaw narzędzi ogrodowych",
                             Price = 79.50m,
+                            PromotionType = "None",
                             Stock = 20,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -349,6 +465,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Lampka biurkowa LED",
                             Price = 99.99m,
+                            PromotionType = "None",
                             Stock = 0,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -361,6 +478,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Mata do jogi",
                             Price = 59.90m,
+                            PromotionType = "None",
                             Stock = 50,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -373,6 +491,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Hantle 2 × 5 kg",
                             Price = 89.90m,
+                            PromotionType = "None",
                             Stock = 18,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
@@ -385,6 +504,7 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Bidon 750 ml",
                             Price = 19.99m,
+                            PromotionType = "None",
                             Stock = 100,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         });

@@ -1,4 +1,5 @@
 using IdentityService.Infrastructure.Email;
+using IdentityService.Infrastructure.Messaging;
 using IdentityService.Infrastructure.Outbox;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;

@@ -19,7 +19,13 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(o => o.CustomerEmail).HasMaxLength(Order.EmailMaxLength);
         builder.Property(o => o.IdempotencyKey).HasMaxLength(Order.IdempotencyKeyMaxLength);
         builder.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
+        builder.Property(o => o.AppliedPromoCode).HasMaxLength(Order.AppliedPromoCodesMaxLength);
+        builder.Property(o => o.Subtotal).HasPrecision(12, 2);
+        builder.Property(o => o.PromoDiscount).HasPrecision(12, 2);
+        builder.Property(o => o.AdminDiscount).HasPrecision(12, 2);
+        builder.Property(o => o.AdminDiscountReason).HasMaxLength(Order.AdminDiscountReasonMaxLength);
         builder.Property(o => o.Total).HasPrecision(12, 2);
+        builder.Property(o => o.Version).IsRowVersion();
 
         builder.ComplexProperty(o => o.ShippingAddress, address =>
         {

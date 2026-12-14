@@ -9,6 +9,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -32,7 +35,7 @@ jobs:
 
       - name: Check for pending EF Core model changes
         run: |
-          dotnet tool install --global dotnet-ef
+          dotnet tool install --global dotnet-ef --version 10.0.16
           dotnet ef migrations has-pending-model-changes \
             --project IdentityService/src/IdentityService.Infrastructure \
             --startup-project IdentityService/src/IdentityService.Api \

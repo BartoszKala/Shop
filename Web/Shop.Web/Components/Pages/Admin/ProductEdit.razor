@@ -6,7 +6,11 @@
 
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="admin/products">Produkty</a></li>
+        <li class="breadcrumb-item"><a href="admin/categories">Kategorie</a></li>
+        @if (CurrentCategory is { } currentCategory)
+        {
+            <li class="breadcrumb-item"><a href="admin/categories/@currentCategory.Id/products">@currentCategory.Name</a></li>
+        }
         <li class="breadcrumb-item active" aria-current="page">@Title</li>
     </ol>
 </nav>
@@ -73,13 +77,73 @@
             <label for="active" class="form-check-label">Widoczny w sklepie</label>
         </div>
 
+        <fieldset class="card mb-3">
+            <div class="card-header">Promocja</div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label for="promotionType" class="form-label">Rodzaj promocji</label>
+                    <InputSelect id="promotionType" @bind-Value="_form.PromotionType" class="form-select">
+                        <option value="@PromotionType.None">Brak promocji</option>
+                        <option value="@PromotionType.TimeLimited">Promocja czasowa (% w terminie)</option>
+                        <option value="@PromotionType.PromoCode">Promocja na kod rabatowy</option>
+                    </InputSelect>
+                    <ValidationMessage For="() => _form.PromotionType" />
+                </div>
+
+                @if (_form.PromotionType != PromotionType.None)
+                {
+                    <div class="row">
+                        <div class="col-sm-4 mb-3">
+                            <label for="promotionDiscount" class="form-label">Rabat (%)</label>
+                            <InputNumber id="promotionDiscount" @bind-Value="_form.PromotionDiscountPercent" class="form-control" min="1" max="99" placeholder="np. 20" />
+                            @if (_form.Price is > 0 && _form.PromotionDiscountPercent is >= 1 and <= 99)
+                            {
+                                var preview = Math.Max(0.01m, decimal.Round(_form.Price.Value * (100 - _form.PromotionDiscountPercent.Value) / 100m, 2, MidpointRounding.AwayFromZero));
+                                <div class="form-text">Cena po rabacie: <strong>@Format.Price(preview)</strong></div>
+                            }
+                            <ValidationMessage For="() => _form.PromotionDiscountPercent" />
+                        </div>
+
+                        @if (_form.PromotionType == PromotionType.PromoCode)
+                        {
+                            <div class="col-sm-8 mb-3">
+                                <label for="promotionCode" class="form-label">Kod promocyjny</label>
+                                <InputText id="promotionCode" @bind-Value="_form.PromotionCode" class="form-control text-uppercase font-monospace" placeholder="np. LATO20" />
+                                <div class="form-text">3–50 znaków (litery A–Z, cyfry, - lub _).</div>
+                                <ValidationMessage For="() => _form.PromotionCode" />
+                            </div>
+                        }
+                    </div>
+
+                    <div class="row">
+                        <div class="col-sm-6 mb-3">
+                            <label for="promotionStartsAt" class="form-label">Obowiązuje od</label>
+                            <input id="promotionStartsAt" type="datetime-local" class="form-control" @bind="_form.PromotionStartsAt" />
+                            <ValidationMessage For="() => _form.PromotionStartsAt" />
+                        </div>
+                        <div class="col-sm-6 mb-3">
+                            <label for="promotionEndsAt" class="form-label">Obowiązuje do</label>
+                            <input id="promotionEndsAt" type="datetime-local" class="form-control" @bind="_form.PromotionEndsAt" />
+                            <ValidationMessage For="() => _form.PromotionEndsAt" />
+                        </div>
+                    </div>
+
+                    <div class="form-text">
+                        @( _form.PromotionType == PromotionType.TimeLimited
+                            ? "Dla promocji czasowej wymagane jest podanie daty rozpoczęcia i zakończenia."
+                            : "Dla kodu rabatowego daty obowiązywania są opcjonalne." )
+                    </div>
+                }
+            </div>
+        </fieldset>
+
         @if (_product is not null)
         {
             <p class="text-muted small">Dodano @Format.Date(_product.CreatedAt), ostatnia zmiana @Format.Date(_product.UpdatedAt).</p>
         }
 
         <button type="submit" class="btn btn-primary" disabled="@_saving">Zapisz</button>
-        <a class="btn btn-link" href="admin/products">Anuluj</a>
+        <a class="btn btn-link" href="@BackUrl">Anuluj</a>
     </EditForm>
 }
 
@@ -128,7 +192,13 @@
     [Parameter]
     public Guid? Id { get; set; }
 
+    [SupplyParameterFromQuery(Name = "categoryId")]
+    public Guid? PreselectedCategoryId { get; set; }
+
     private string Title => Id is null ? "Nowy produkt" : "Edycja produktu";
+    private Guid? ReturnCategoryId => _form?.CategoryId ?? PreselectedCategoryId;
+    private CategoryDto? CurrentCategory => ReturnCategoryId is { } cid ? _categories.FirstOrDefault(c => c.Id == cid) : null;
+    private string BackUrl => ReturnCategoryId is { } cid ? $"admin/categories/{cid}/products" : "admin/categories";
 
     protected override async Task OnInitializedAsync()
     {
@@ -142,7 +212,7 @@
 
         if (Id is not { } id)
         {
-            _form = new ProductForm();
+            _form = new ProductForm { CategoryId = PreselectedCategoryId };
             return;
         }
 
@@ -169,7 +239,7 @@
 
         if (result.IsSuccess)
         {
-            Navigation.NavigateTo("admin/products");
+            Navigation.NavigateTo(BackUrl);
             return;
         }
 

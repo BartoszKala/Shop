@@ -2,18 +2,33 @@
 
 <PageTitle>Sklep</PageTitle>
 
-<h1>Sklep</h1>
-
-<p>Część sklepu dla klientów (katalog, koszyk, konto) jest w przygotowaniu.</p>
+<div class="card p-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h1 class="mb-2">Sklep internetowy</h1>
+            <p class="text-muted mb-0">
+                Część sklepu dla klientów (katalog, koszyk, konto) jest w przygotowaniu.
+            </p>
+        </div>
+        <div class="d-flex gap-2">
+            <AuthorizeView Roles="@ShopClaims.AdminRole">
+                <Authorized>
+                    <a class="btn btn-primary" href="admin">Otwórz pulpit admina</a>
+                    <a class="btn btn-outline-primary" href="admin/orders/new">Nowe zamówienie</a>
+                </Authorized>
+                <NotAuthorized>
+                    @if (context.User.Identity?.IsAuthenticated != true)
+                    {
+                        <a class="btn btn-primary" href="account/login">Zaloguj się</a>
+                    }
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+    </div>
+</div>
 
 <AuthorizeView Roles="@ShopClaims.AdminRole">
     <Authorized>
-        <a class="btn btn-primary" href="admin">Przejdź do panelu administratora</a>
+        <AdminHomeSummary />
     </Authorized>
-    <NotAuthorized>
-        @if (context.User.Identity?.IsAuthenticated != true)
-        {
-            <a class="btn btn-primary" href="account/login">Zaloguj się</a>
-        }
-    </NotAuthorized>
 </AuthorizeView>

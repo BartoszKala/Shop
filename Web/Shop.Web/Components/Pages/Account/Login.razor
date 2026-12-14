@@ -10,43 +10,60 @@
 
 <PageTitle>Logowanie</PageTitle>
 
-<div class="row">
-    <div class="col-md-6 col-lg-4">
-        <h1>Logowanie</h1>
+<div class="row justify-content-center py-4">
+    <div class="col-md-6 col-lg-5 col-xl-4">
+        <div class="card p-4">
+            <h1 class="h3 mb-1">Logowanie</h1>
+            <p class="text-muted small mb-4">Zaloguj się, aby przejść do panelu sklepu.</p>
 
-        <ApiErrorAlert Error="_error" />
+            <ApiErrorAlert Error="_error" />
 
-        @if (TwoFactor.TwoFactorToken is null)
-        {
-            <EditForm Model="Input" FormName="login" OnValidSubmit="LoginAsync" method="post">
-                <DataAnnotationsValidator />
-                <div class="mb-3">
-                    <label for="email" class="form-label">E-mail</label>
-                    <InputText id="email" @bind-Value="Input.Email" class="form-control" autocomplete="username" />
-                    <ValidationMessage For="() => Input.Email" />
-                </div>
-                <div class="mb-3">
-                    <label for="password" class="form-label">Hasło</label>
-                    <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control" autocomplete="current-password" />
-                    <ValidationMessage For="() => Input.Password" />
-                </div>
-                <button type="submit" class="btn btn-primary w-100">Zaloguj się</button>
-            </EditForm>
-        }
-        else
-        {
-            <EditForm Model="TwoFactor" FormName="login-2fa" OnValidSubmit="LoginWithTwoFactorAsync" method="post">
-                <DataAnnotationsValidator />
-                <input type="hidden" name="TwoFactor.TwoFactorToken" value="@TwoFactor.TwoFactorToken" />
-                <p>Wpisz kod z aplikacji uwierzytelniającej.</p>
-                <div class="mb-3">
-                    <label for="code" class="form-label">Kod</label>
-                    <InputText id="code" @bind-Value="TwoFactor.Code" class="form-control" autocomplete="one-time-code" inputmode="numeric" />
-                    <ValidationMessage For="() => TwoFactor.Code" />
-                </div>
-                <button type="submit" class="btn btn-primary w-100">Potwierdź</button>
-            </EditForm>
-        }
+            @if (TwoFactor.TwoFactorToken is null)
+            {
+                <EditForm Model="Input" FormName="login" OnValidSubmit="LoginAsync" method="post">
+                    <DataAnnotationsValidator />
+                    <div class="mb-3">
+                        <label for="email" class="form-label">E-mail</label>
+                        <InputText id="email" @bind-Value="Input.Email" class="form-control" autocomplete="username" />
+                        <ValidationMessage For="() => Input.Email" />
+                    </div>
+                    <div class="mb-3">
+                        <label for="password" class="form-label">Hasło</label>
+                        <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control" autocomplete="current-password" />
+                        <ValidationMessage For="() => Input.Password" />
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Zaloguj się</button>
+                </EditForm>
+            }
+            else
+            {
+                <EditForm Model="TwoFactor" FormName="login-2fa" OnValidSubmit="LoginWithTwoFactorAsync" method="post">
+                    <DataAnnotationsValidator />
+                    <input type="hidden" name="TwoFactor.TwoFactorToken" value="@TwoFactor.TwoFactorToken" />
+                    <p>Wpisz kod z aplikacji uwierzytelniającej.</p>
+                    <div class="mb-3">
+                        <label for="code" class="form-label">Kod</label>
+                        <InputText id="code" @bind-Value="TwoFactor.Code" class="form-control" autocomplete="one-time-code" inputmode="numeric" />
+                        <ValidationMessage For="() => TwoFactor.Code" />
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Potwierdź</button>
+                </EditForm>
+
+                <details class="mt-3 pt-3 border-top">
+                    <summary class="small text-muted" style="cursor: pointer;">Nie masz dostępu do aplikacji? Użyj kodu zapasowego</summary>
+                    <EditForm Model="Recovery" FormName="login-recovery" OnValidSubmit="LoginWithRecoveryCodeAsync" method="post" class="mt-3">
+                        <DataAnnotationsValidator />
+                        <input type="hidden" name="Recovery.TwoFactorToken" value="@TwoFactor.TwoFactorToken" />
+                        <div class="mb-3">
+                            <label for="recoveryCode" class="form-label">Kod zapasowy</label>
+                            <InputText id="recoveryCode" @bind-Value="Recovery.RecoveryCode" class="form-control font-monospace" autocomplete="off" />
+                            <ValidationMessage For="() => Recovery.RecoveryCode" />
+                        </div>
+                        <button type="submit" class="btn btn-outline-primary w-100">Zaloguj kodem zapasowym</button>
+                    </EditForm>
+                </details>
+            }
+        </div>
     </div>
 </div>
 
@@ -65,10 +82,15 @@
     [SupplyParameterFromForm(FormName = "login-2fa")]
     private TwoFactorModel TwoFactor { get; set; } = default!;
 
+    [SupplyParameterFromForm(FormName = "login-recovery")]
+    private RecoveryModel Recovery { get; set; } = default!;
+
     protected override void OnInitialized()
     {
         Input ??= new LoginModel();
         TwoFactor ??= new TwoFactorModel();
+        Recovery ??= new RecoveryModel();
+        TwoFactor.TwoFactorToken ??= Recovery.TwoFactorToken;
     }
 
     private async Task LoginAsync()
@@ -81,6 +103,13 @@
     {
         var result = await IdentityApi.LoginWithTwoFactorAsync(
             TwoFactor.TwoFactorToken!, TwoFactor.Code, ClientInfo.From(HttpContext), HttpContext.RequestAborted);
+        await HandleAsync(result);
+    }
+
+    private async Task LoginWithRecoveryCodeAsync()
+    {
+        var result = await IdentityApi.LoginWithRecoveryCodeAsync(
+            Recovery.TwoFactorToken!, Recovery.RecoveryCode, ClientInfo.From(HttpContext), HttpContext.RequestAborted);
         await HandleAsync(result);
     }
 
@@ -133,5 +162,14 @@
         [Required(ErrorMessage = "Kod jest wymagany.")]
         [RegularExpression(@"^[0-9\s-]{6,9}$", ErrorMessage = "Kod musi składać się z 6 cyfr.")]
         public string Code { get; set; } = string.Empty;
+    }
+
+    private sealed class RecoveryModel
+    {
+        public string? TwoFactorToken { get; set; }
+
+        [Required(ErrorMessage = "Kod zapasowy jest wymagany.")]
+        [MaxLength(32)]
+        public string RecoveryCode { get; set; } = string.Empty;
     }
 }

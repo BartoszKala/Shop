@@ -2,6 +2,13 @@ using ShopService.Domain.Common;
 
 namespace ShopService.Domain.Entities;
 
+public enum PromotionType
+{
+    None,
+    TimeLimited,
+    PromoCode
+}
+
 /// <summary>
 /// Produkt w katalogu. Każda zmiana to osobna operacja biznesowa – w szczególności edycja danych katalogowych nie
 /// dotyka stanu magazynowego, który zmieniają tylko zamówienia (<see cref="RemoveFromStock"/>, <see cref="ReturnToStock"/>)
@@ -12,6 +19,9 @@ public class Product
     public const int NameMaxLength = 200;
     public const int DescriptionMaxLength = 4000;
     public const int ImageUrlMaxLength = 500;
+    public const int PromoCodeMaxLength = 50;
+    public const int MinDiscountPercent = 1;
+    public const int MaxDiscountPercent = 99;
     public const int MaxStock = 1_000_000;
     public static readonly Money MaxPrice = Money.From(1_000_000m);
 
@@ -30,6 +40,11 @@ public class Product
     public int Stock { get; private set; }
     public string? ImageUrl { get; private set; }
     public bool IsActive { get; private set; }
+    public PromotionType PromotionType { get; private set; } = PromotionType.None;
+    public int? PromotionDiscountPercent { get; private set; }
+    public string? PromotionCode { get; private set; }
+    public DateTimeOffset? PromotionStartsAt { get; private set; }
+    public DateTimeOffset? PromotionEndsAt { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -125,6 +140,123 @@ public class Product
         IsActive = false;
         UpdatedAt = now;
     }
+
+    public Result SetPromotion(
+        PromotionType type,
+        int? discountPercent,
+        string? promoCode,
+        DateTimeOffset? startsAt,
+        DateTimeOffset? endsAt,
+        DateTimeOffset now)
+    {
+        if (type == PromotionType.None)
+        {
+            PromotionType = PromotionType.None;
+            PromotionDiscountPercent = null;
+            PromotionCode = null;
+            PromotionStartsAt = null;
+            PromotionEndsAt = null;
+            UpdatedAt = now;
+            return Result.Success();
+        }
+
+        if (discountPercent is not (>= MinDiscountPercent and <= MaxDiscountPercent))
+        {
+            return Error.Validation(nameof(PromotionDiscountPercent),
+                $"Rabat musi mieścić się w zakresie {MinDiscountPercent}–{MaxDiscountPercent}%.");
+        }
+
+        startsAt = startsAt?.ToUniversalTime();
+        endsAt = endsAt?.ToUniversalTime();
+
+        if (startsAt.HasValue && endsAt.HasValue && endsAt.Value <= startsAt.Value)
+        {
+            return Error.Validation(nameof(PromotionEndsAt), "Data zakończenia promocji musi być późniejsza niż data rozpoczęcia.");
+        }
+
+        string? normalizedCode = null;
+        if (type == PromotionType.TimeLimited)
+        {
+            if (!startsAt.HasValue || !endsAt.HasValue)
+            {
+                return Error.Validation(nameof(PromotionEndsAt), "Promocja czasowa wymaga podania daty rozpoczęcia i zakończenia.");
+            }
+        }
+        else if (type == PromotionType.PromoCode)
+        {
+            normalizedCode = string.IsNullOrWhiteSpace(promoCode) ? null : promoCode.Trim().ToUpperInvariant();
+            if (normalizedCode is null || normalizedCode.Length is < 3 or > PromoCodeMaxLength
+                || !normalizedCode.All(IsValidPromoCodeChar))
+            {
+                return Error.Validation(nameof(PromotionCode),
+                    $"Kod promocyjny musi mieć od 3 do {PromoCodeMaxLength} znaków (litery A–Z, cyfry, '-' lub '_').");
+            }
+        }
+        else
+        {
+            return Error.Validation(nameof(PromotionType), "Nieprawidłowy rodzaj promocji.");
+        }
+
+        PromotionType = type;
+        PromotionDiscountPercent = discountPercent;
+        PromotionCode = normalizedCode;
+        PromotionStartsAt = startsAt;
+        PromotionEndsAt = endsAt;
+        UpdatedAt = now;
+        return Result.Success();
+    }
+
+    public bool IsTimeLimitedPromotionActive(DateTimeOffset now) =>
+        PromotionType == PromotionType.TimeLimited
+        && PromotionDiscountPercent is >= MinDiscountPercent and <= MaxDiscountPercent
+        && PromotionStartsAt.HasValue
+        && PromotionEndsAt.HasValue
+        && now >= PromotionStartsAt.Value
+        && now <= PromotionEndsAt.Value;
+
+    public bool MatchesPromoCode(string? code, DateTimeOffset now)
+    {
+        if (PromotionType != PromotionType.PromoCode
+            || PromotionDiscountPercent is not (>= MinDiscountPercent and <= MaxDiscountPercent)
+            || string.IsNullOrWhiteSpace(PromotionCode)
+            || string.IsNullOrWhiteSpace(code))
+        {
+            return false;
+        }
+
+        if (!string.Equals(PromotionCode, code.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (PromotionStartsAt.HasValue && now < PromotionStartsAt.Value)
+        {
+            return false;
+        }
+        if (PromotionEndsAt.HasValue && now > PromotionEndsAt.Value)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    public Money GetEffectivePrice(DateTimeOffset now, string? promoCode = null)
+    {
+        if (IsTimeLimitedPromotionActive(now))
+        {
+            return Price.ApplyDiscountPercent(PromotionDiscountPercent!.Value);
+        }
+        if (MatchesPromoCode(promoCode, now))
+        {
+            return Price.ApplyDiscountPercent(PromotionDiscountPercent!.Value);
+        }
+
+        return Price;
+    }
+
+    private static bool IsValidPromoCodeChar(char c) =>
+        c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-' or '_';
 
     /// <summary>
     /// Korekta stanu o różnicę (dostawa: +10, inwentaryzacja: −2). W odróżnieniu od ustawienia wartości bezwzględnej

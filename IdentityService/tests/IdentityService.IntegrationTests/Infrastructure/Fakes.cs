@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using IdentityService.Infrastructure.Email;
+using IdentityService.Infrastructure.Messaging;
 using IdentityService.Infrastructure.Outbox;
 
 namespace IdentityService.IntegrationTests.Infrastructure;

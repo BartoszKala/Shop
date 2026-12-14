@@ -7,8 +7,9 @@ namespace IdentityService.Application.Contracts;
 public sealed record PageRequest
 {
     public const int MaxPageSize = 100;
+    public const int MaxPage = 10_000;
 
-    [Range(1, int.MaxValue)]
+    [Range(1, MaxPage)]
     public int Page { get; init; } = 1;
 
     [Range(1, MaxPageSize)]

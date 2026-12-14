@@ -43,4 +43,14 @@ public static class Format
         OrderStatus.Delivered => "text-bg-success",
         _ => "text-bg-secondary"
     };
+
+    public static string StatusRowClass(OrderStatus status) => status switch
+    {
+        OrderStatus.New => "order-row-new",
+        OrderStatus.Paid => "order-row-paid",
+        OrderStatus.Shipped => "order-row-shipped",
+        OrderStatus.Delivered => "order-row-delivered",
+        OrderStatus.Cancelled => "order-row-cancelled",
+        _ => string.Empty
+    };
 }

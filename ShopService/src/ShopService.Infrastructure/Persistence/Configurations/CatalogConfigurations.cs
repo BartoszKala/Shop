@@ -30,6 +30,8 @@ internal sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.Description).HasMaxLength(Product.DescriptionMaxLength);
         builder.Property(p => p.Price).HasPrecision(10, 2);
         builder.Property(p => p.ImageUrl).HasMaxLength(Product.ImageUrlMaxLength);
+        builder.Property(p => p.PromotionType).HasConversion<string>().HasMaxLength(20).HasDefaultValue(PromotionType.None);
+        builder.Property(p => p.PromotionCode).HasMaxLength(Product.PromoCodeMaxLength);
         builder.Property(p => p.Version).IsRowVersion();
 
         builder.HasOne(p => p.Category)

@@ -10,7 +10,7 @@ using IdentityService.Application.Abstractions;
 using IdentityService.Application.Common;
 using IdentityService.Application.Options;
 using IdentityService.Infrastructure;
-using IdentityService.Infrastructure.Outbox;
+using IdentityService.Infrastructure.Messaging;
 using IdentityService.Infrastructure.Persistence;
 using IdentityService.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -29,10 +29,7 @@ builder.Services
 
 builder.EnrichNpgsqlDbContext<AppIdentityDbContext>();
 
-if (builder.Configuration.GetValue(MessagingOptions.SectionName + ":Enabled", true))
-{
-    builder.AddRabbitMQClient("messaging");
-}
+builder.AddMessaging();
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IRequestContext, HttpRequestContext>();
@@ -40,9 +37,14 @@ builder.Services.AddScoped<IRequestContext, HttpRequestContext>();
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = builder.Configuration.GetValue<int?>("ForwardedHeaders:ForwardLimit") ?? 2;
     foreach (var proxy in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
     {
         options.KnownProxies.Add(IPAddress.Parse(proxy));
+    }
+    foreach (var cidr in builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [])
+    {
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
     }
 });
 
@@ -55,6 +57,7 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
         {
             ValidIssuer = jwtOptions.Value.Issuer,
             ValidAudience = jwtOptions.Value.Audience,
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
             IssuerSigningKeys = signingKeys.ValidationKeys,
             NameClaimType = JwtClaimNames.Email,
             RoleClaimType = JwtClaimNames.Role,
@@ -100,6 +103,19 @@ var app = builder.Build();
 app.Services.GetRequiredService<SigningKeyProvider>();
 
 app.UseForwardedHeaders();
+app.Use(async (ctx, next) =>
+{
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+    ctx.Response.Headers["X-Frame-Options"] = "DENY";
+    if (!ctx.Request.Path.StartsWithSegments("/.well-known")
+        && !ctx.Request.Path.StartsWithSegments("/scalar")
+        && !ctx.Request.Path.StartsWithSegments("/openapi"))
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+    }
+    await next();
+});
 
 if (app.Environment.IsDevelopment())
 {

@@ -83,6 +83,7 @@ public class ApiResult
             StatusCodes.Status403Forbidden => "Brak uprawnień do tej operacji.",
             StatusCodes.Status404NotFound => "Nie znaleziono zasobu.",
             StatusCodes.Status400BadRequest => "Popraw zaznaczone pola.",
+            StatusCodes.Status429TooManyRequests => "Zbyt wiele prób. Odczekaj chwilę i spróbuj ponownie.",
             >= 500 => ApiError.Unavailable.Message,
             _ => problem?.Title ?? "Operacja nie powiodła się."
         };

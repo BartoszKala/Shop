@@ -41,10 +41,35 @@ public readonly record struct Money : IComparable<Money>
 
     public static Money operator +(Money left, Money right) => new(left.Amount + right.Amount);
 
+    public static Money operator -(Money left, Money right)
+    {
+        if (right > left)
+        {
+            throw new ArgumentOutOfRangeException(nameof(right), right, "Odjemnik nie może być większy od odjemnej.");
+        }
+
+        return new Money(left.Amount - right.Amount);
+    }
+
     public static Money operator *(Money price, int quantity)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(quantity);
         return new Money(price.Amount * quantity);
+    }
+
+    public Money ApplyDiscountPercent(int percent)
+    {
+        if (percent is < 0 or >= 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(percent), percent, "Rabat musi mieścić się w zakresie 0–99%.");
+        }
+        if (percent == 0 || Amount == 0m)
+        {
+            return this;
+        }
+
+        var discounted = decimal.Round(Amount * (100 - percent) / 100m, 2, MidpointRounding.AwayFromZero);
+        return new Money(Math.Max(0.01m, discounted));
     }
 
     public static bool operator <(Money left, Money right) => left.Amount < right.Amount;

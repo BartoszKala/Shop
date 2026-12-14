@@ -24,7 +24,17 @@ public enum ProductSort
     Newest,
     Name,
     PriceAsc,
-    PriceDesc
+    PriceDesc,
+    StockAsc,
+    StockDesc
+}
+
+public enum StockFilter
+{
+    All,
+    InStock,
+    Low,
+    OutOfStock
 }
 
 public sealed record ProductSearchRequest : PageRequest
@@ -35,12 +45,24 @@ public sealed record ProductSearchRequest : PageRequest
     public string? Search { get; init; }
 
     public ProductSort Sort { get; init; } = ProductSort.Newest;
+
+    public bool? IsActive { get; init; }
+
+    public StockFilter Stock { get; init; } = StockFilter.All;
+
+    public bool? HasPromotion { get; init; }
 }
 
 public sealed record ProductListItem(
     ProductId Id,
     string Name,
     decimal Price,
+    decimal EffectivePrice,
+    PromotionType PromotionType,
+    int? PromotionDiscountPercent,
+    string? PromotionCode,
+    DateTimeOffset? PromotionStartsAt,
+    DateTimeOffset? PromotionEndsAt,
     string? ImageUrl,
     CategoryId CategoryId,
     string CategoryName,
@@ -52,6 +74,12 @@ public sealed record ProductResponse(
     string Name,
     string? Description,
     decimal Price,
+    decimal EffectivePrice,
+    PromotionType PromotionType,
+    int? PromotionDiscountPercent,
+    string? PromotionCode,
+    DateTimeOffset? PromotionStartsAt,
+    DateTimeOffset? PromotionEndsAt,
     int Stock,
     string? ImageUrl,
     bool IsActive,
@@ -75,13 +103,25 @@ public record ProductRequest
     [MaxLength(Product.DescriptionMaxLength)]
     public string? Description { get; init; }
 
-    [Range(typeof(decimal), "0.01", "1000000")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true)]
     public decimal Price { get; init; }
 
     [Url, MaxLength(Product.ImageUrlMaxLength)]
     public string? ImageUrl { get; init; }
 
     public bool IsActive { get; init; } = true;
+
+    public PromotionType PromotionType { get; init; } = PromotionType.None;
+
+    [Range(Product.MinDiscountPercent, Product.MaxDiscountPercent)]
+    public int? PromotionDiscountPercent { get; init; }
+
+    [MaxLength(Product.PromoCodeMaxLength)]
+    public string? PromotionCode { get; init; }
+
+    public DateTimeOffset? PromotionStartsAt { get; init; }
+
+    public DateTimeOffset? PromotionEndsAt { get; init; }
 }
 
 /// <summary>Nowy produkt – jak edycja, plus stan początkowy.</summary>

@@ -2,8 +2,8 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
-    <AspNetCoreVersion>10.0.14</AspNetCoreVersion>
-    <AspireVersion>13.6.4</AspireVersion>
+    <AspNetCoreVersion>10.0.16</AspNetCoreVersion>
+    <AspireVersion>13.6.5</AspireVersion>
     <OpenTelemetryVersion>1.20.1</OpenTelemetryVersion>
   </PropertyGroup>
 
@@ -19,6 +19,8 @@
     <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <!-- Pin tranzytywny: 10.0.2 ma lukę GHSA-jhxf-6qff-p2jg -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(AspNetCoreVersion)" />
   </ItemGroup>
 
   <ItemGroup Label="Infrastructure">

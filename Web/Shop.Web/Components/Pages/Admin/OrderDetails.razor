@@ -16,11 +16,16 @@
 {
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
-            <h1 class="mb-1">Zamówienie <span class="font-monospace">@Format.OrderNumber(_order.Id)</span></h1>
+            <h1 class="mb-1">Zamówienie <span class="font-monospace">#@Format.OrderNumber(_order.Id)</span></h1>
             <span class="badge fs-6 @Format.StatusBadge(_order.Status)">@Format.StatusName(_order.Status)</span>
+            @foreach (var promo in _order.AppliedPromoCodes)
+            {
+                <span class="badge text-bg-info fs-6 ms-1">Kod: @promo</span>
+            }
             <span class="text-muted ms-2">złożone @Format.Date(_order.CreatedAt), zmienione @Format.Date(_order.UpdatedAt)</span>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-primary" href="@GenerateVoucherHref">Wygeneruj jednorazowy kod dla klienta</a>
             @foreach (var next in _order.AllowedNextStatuses)
             {
                 <button type="button" disabled="@_busy" @onclick="() => ChangeStatusAsync(next)"
@@ -34,10 +39,11 @@
     <div class="row g-3 mb-3">
         <div class="col-md-6">
             <div class="card h-100">
-                <div class="card-header">Klient</div>
+                <div class="card-header">Klient (wystawiono dla)</div>
                 <div class="card-body">
+                    <div class="fw-semibold">@_order.ShippingAddress.Recipient</div>
                     <div>@_order.CustomerEmail</div>
-                    <div class="small text-muted font-monospace">Id: @_order.UserId</div>
+                    <div class="small text-muted font-monospace mt-1">Id: @_order.UserId</div>
                 </div>
             </div>
         </div>
@@ -45,7 +51,7 @@
             <div class="card h-100">
                 <div class="card-header">Adres dostawy</div>
                 <div class="card-body">
-                    <div>@_order.ShippingAddress.Recipient</div>
+                    <div class="fw-semibold">@_order.ShippingAddress.Recipient</div>
                     <div>@_order.ShippingAddress.Street</div>
                     <div>@_order.ShippingAddress.PostalCode @_order.ShippingAddress.City</div>
                     <div>tel. @_order.ShippingAddress.Phone</div>
@@ -54,60 +60,171 @@
         </div>
     </div>
 
-    <div class="table-responsive">
-        <table class="table align-middle">
-            <thead>
-                <tr>
-                    <th>Produkt</th>
-                    <th class="text-end">Cena</th>
-                    <th class="text-end">Ilość</th>
-                    <th class="text-end">Wartość</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var item in _order.Items)
-                {
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
                     <tr>
-                        <td><a href="admin/products/@item.ProductId">@item.ProductName</a></td>
-                        <td class="text-end">@Format.Price(item.UnitPrice)</td>
-                        <td class="text-end">@item.Quantity</td>
-                        <td class="text-end">@Format.Price(item.LineTotal)</td>
+                        <th>Produkt</th>
+                        <th class="text-end">Cena</th>
+                        <th class="text-end">Ilość</th>
+                        <th class="text-end">Wartość</th>
                     </tr>
-                }
-            </tbody>
-            <tfoot>
-                <tr>
-                    <th colspan="3" class="text-end">Razem</th>
-                    <th class="text-end">@Format.Price(_order.Total)</th>
-                </tr>
-            </tfoot>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (var item in _order.Items)
+                    {
+                        <tr>
+                            <td><a href="admin/products/@item.ProductId">@item.ProductName</a></td>
+                            <td class="text-end">@Format.Price(item.UnitPrice)</td>
+                            <td class="text-end">@item.Quantity</td>
+                            <td class="text-end">@Format.Price(item.LineTotal)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    @if (_order.PromoDiscount > 0 || _order.AdminDiscount > 0)
+                    {
+                        <tr>
+                            <td colspan="3" class="text-end text-muted">Suma pozycji</td>
+                            <td class="text-end text-muted">@Format.Price(_order.Subtotal)</td>
+                        </tr>
+                    }
+                    @if (_order.PromoDiscount > 0)
+                    {
+                        <tr>
+                            <td colspan="3" class="text-end text-info">Rabaty z kodów</td>
+                            <td class="text-end text-info">−@Format.Price(_order.PromoDiscount)</td>
+                        </tr>
+                    }
+                    @if (_order.AdminDiscount > 0)
+                    {
+                        <tr>
+                            <td colspan="3" class="text-end text-success">
+                                Rabat uznaniowy admina
+                                @if (!string.IsNullOrWhiteSpace(_order.AdminDiscountReason))
+                                {
+                                    <span>(@_order.AdminDiscountReason)</span>
+                                }
+                            </td>
+                            <td class="text-end text-success">−@Format.Price(_order.AdminDiscount)</td>
+                        </tr>
+                    }
+                    <tr>
+                        <th colspan="3" class="text-end">Razem</th>
+                        <th class="text-end">@Format.Price(_order.Total)</th>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
     </div>
+
+    @if (_order.Status == OrderStatus.New)
+    {
+        <section class="card p-4 col-lg-8 mt-4">
+            <h2 class="h5">Rabat uznaniowy administratora</h2>
+            <p class="text-muted small">
+                Ustaw kwotę rabatu (maksymalnie @Format.Price(_order.Subtotal - _order.PromoDiscount)). Wpisz <code>0</code>, aby usunąć rabat.
+            </p>
+
+            <ApiErrorAlert Error="_discountError" />
+            @if (_discountMessage is not null)
+            {
+                <p class="alert alert-success py-2">@_discountMessage</p>
+            }
+
+            <EditForm Model="_discountForm" OnValidSubmit="ApplyDiscountAsync" class="row g-2 align-items-start">
+                <DataAnnotationsValidator />
+                <ServerValidation @ref="_discountValidation" />
+                <div class="col-sm-3">
+                    <label for="discountAmount" class="form-label">Rabat (zł)</label>
+                    <InputNumber id="discountAmount" @bind-Value="_discountForm.Amount" class="form-control" step="0.01" min="0" />
+                    <ValidationMessage For="() => _discountForm.Amount" />
+                </div>
+                <div class="col-sm-6">
+                    <label for="discountReason" class="form-label">Powód (opcjonalnie)</label>
+                    <InputText id="discountReason" @bind-Value="_discountForm.Reason" class="form-control" placeholder="np. Stały klient" />
+                    <ValidationMessage For="() => _discountForm.Reason" />
+                </div>
+                <div class="col-sm-auto align-self-end">
+                    <button type="submit" class="btn btn-outline-primary" disabled="@_busy">Zastosuj rabat</button>
+                </div>
+            </EditForm>
+        </section>
+    }
 }
 else if (_error is null)
 {
     <p><em>Wczytywanie…</em></p>
 }
 
+<ConfirmDialog @ref="_dialog" />
+
 @code {
+    private ConfirmDialog? _dialog;
     private OrderDto? _order;
     private ApiError? _error;
     private bool _busy;
+    private readonly AdminDiscountForm _discountForm = new();
+    private ServerValidation? _discountValidation;
+    private ApiError? _discountError;
+    private string? _discountMessage;
 
     [Parameter]
     public Guid Id { get; set; }
+
+    private string GenerateVoucherHref => _order is null
+        ? "admin/discounts/new"
+        : $"admin/discounts/new?email={Uri.EscapeDataString(_order.CustomerEmail)}&oneTime=true&note={Uri.EscapeDataString($"Kupon po zamówieniu #{Format.OrderNumber(_order.Id)}")}";
 
     protected override async Task OnInitializedAsync()
     {
         var result = await Api.GetOrderAsync(Id);
         _error = result.Error;
-        _order = result.IsSuccess ? result.Value : null;
+        if (result.IsSuccess)
+        {
+            SetOrder(result.Value);
+        }
+    }
+
+    private void SetOrder(OrderDto order)
+    {
+        _order = order;
+        _discountForm.Amount = order.AdminDiscount;
+        _discountForm.Reason = order.AdminDiscountReason;
+    }
+
+    private async Task ApplyDiscountAsync()
+    {
+        _discountError = null;
+        _discountMessage = null;
+
+        _busy = true;
+        var result = await Api.ApplyAdminDiscountAsync(Id, _discountForm.Amount ?? 0m, _discountForm.Reason);
+        _busy = false;
+
+        if (result.IsSuccess)
+        {
+            SetOrder(result.Value);
+            _discountMessage = result.Value.AdminDiscount > 0
+                ? $"Zastosowano rabat {Format.Price(result.Value.AdminDiscount)}. Nowa suma: {Format.Price(result.Value.Total)}."
+                : $"Usunięto rabat. Nowa suma: {Format.Price(result.Value.Total)}.";
+            return;
+        }
+
+        _discountError = result.Error;
+        _discountValidation?.Display(result.Error);
     }
 
     private async Task ChangeStatusAsync(OrderStatus status)
     {
         if (status == OrderStatus.Cancelled
-            && !await JS.InvokeAsync<bool>("confirm", "Anulować zamówienie? Produkty wrócą do magazynu, a operacji nie można cofnąć."))
+            && (_dialog is null || !await _dialog.ConfirmAsync(
+                "Anulować zamówienie?",
+                $"Czy na pewno chcesz anulować zamówienie #{Format.OrderNumber(Id)}?",
+                confirmText: "Anuluj zamówienie",
+                tone: DialogTone.Danger,
+                details: "Produkty wrócą do magazynu, a operacji nie można cofnąć.")))
         {
             return;
         }
@@ -117,7 +234,7 @@ else if (_error is null)
         _error = result.Error;
         if (result.IsSuccess)
         {
-            _order = result.Value;
+            SetOrder(result.Value);
         }
         _busy = false;
     }

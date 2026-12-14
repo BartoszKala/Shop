@@ -14,6 +14,7 @@ public static class DependencyInjection
         services.AddScoped<CategoryService>();
         services.AddScoped<ProductService>();
         services.AddScoped<OrderService>();
+        services.AddScoped<DiscountCodeService>();
 
         services.AddScoped<IDomainEventHandler<OrderCancelled>, ReturnStockWhenOrderCancelled>();
         services.AddScoped<IDomainEventHandler<OrderPlaced>, PublishOrderPlaced>();

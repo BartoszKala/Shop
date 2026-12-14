@@ -1,0 +1,63 @@
+@page "/account/confirm-email-change"
+@inject IdentityApiClient IdentityApi
+
+<PageTitle>Potwierdzenie zmiany e-maila</PageTitle>
+
+<div class="row justify-content-center py-4">
+    <div class="col-md-8 col-lg-6">
+        <div class="card p-4">
+            <h1 class="h3 mb-3">Zmiana adresu e-mail</h1>
+
+            <ApiErrorAlert Error="_error" />
+
+            @if (_message is not null)
+            {
+                <div class="alert alert-success">@_message</div>
+                <p class="small text-muted">
+                    Jeśli zmieniłeś adres e-mail, zaloguj się ponownie nowym adresem, aby zaktualizować dane w bieżącej sesji.
+                </p>
+            }
+
+            <div class="d-flex gap-2">
+                <a class="btn btn-primary" href="settings">Przejdź do ustawień</a>
+                <a class="btn btn-outline-secondary" href="account/login">Logowanie</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private ApiError? _error;
+    private string? _message;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = null!;
+
+    [SupplyParameterFromQuery(Name = "userId")]
+    public Guid? UserId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "email")]
+    public string? Email { get; set; }
+
+    [SupplyParameterFromQuery(Name = "code")]
+    public string? Code { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (UserId is not { } userId || string.IsNullOrWhiteSpace(Email) || string.IsNullOrWhiteSpace(Code))
+        {
+            _error = new ApiError(StatusCodes.Status400BadRequest, null, "Link potwierdzający jest niekompletny lub nieprawidłowy.", new Dictionary<string, string[]>());
+            return;
+        }
+
+        var result = await IdentityApi.ConfirmEmailChangeAsync(userId, Email, Code, ClientInfo.From(HttpContext), HttpContext.RequestAborted);
+        if (result.IsSuccess)
+        {
+            _message = result.Value.Message;
+        }
+        else
+        {
+            _error = result.Error;
+        }
+    }
+}

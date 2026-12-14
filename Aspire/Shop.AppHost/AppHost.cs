@@ -12,7 +12,7 @@ var messaging = builder.AddRabbitMQ("messaging")
     .WithDataVolume("shop-rabbitmq-data")
     .WithLifetime(ContainerLifetime.Persistent);
 
-var mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "latest")
+var mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "v1.24")
     .WithHttpEndpoint(targetPort: 8025, name: "ui")
     .WithEndpoint(targetPort: 1025, name: "smtp", scheme: "tcp");
 var smtp = mailpit.GetEndpoint("smtp");
@@ -24,6 +24,8 @@ var identityApi = builder.AddProject<Projects.IdentityService_Api>("identity-api
     .WithEnvironment("Smtp__Port", smtp.Property(EndpointProperty.Port))
     .WithEnvironment("Smtp__Security", "None")
     .WaitFor(mailpit);
+
+identityApi.WithEnvironment("Jwt__Issuer", identityApi.GetEndpoint("https"));
 
 // Authority musi być równe Jwt:Issuer w IdentityService - stamtąd Shop API pobiera klucze JWKS
 var shopApi = builder.AddProject<Projects.ShopService_Api>("shop-api")

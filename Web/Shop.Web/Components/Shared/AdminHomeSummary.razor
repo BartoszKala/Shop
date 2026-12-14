@@ -1,0 +1,64 @@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject ShopApiClient Api
+
+<ApiErrorAlert Error="_error" />
+
+@if (_dashboard is not null)
+{
+    <AdminAlertsBanner Dashboard="_dashboard" />
+
+    <div class="row g-3">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card kpi-card h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Przychód łączny</div>
+                    <div class="fs-3 fw-bold mt-1">@Format.Price(_dashboard.TotalRevenue)</div>
+                    <div class="small text-muted mt-1">Zamówień: @_dashboard.TotalOrders</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a class="card kpi-card text-decoration-none text-reset h-100" href="admin/orders?status=New">
+                <div class="card-body">
+                    <div class="text-muted small">Nowe zamówienia</div>
+                    <div class="fs-3 fw-bold mt-1 text-primary">@_dashboard.NewOrdersCount</div>
+                    <div class="small text-muted mt-1">Opłacone do wysłania: @_dashboard.PaidOrdersCount</div>
+                </div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a class="card kpi-card text-decoration-none text-reset h-100" href="admin/categories">
+                <div class="card-body">
+                    <div class="text-muted small">Katalog</div>
+                    <div class="fs-3 fw-bold mt-1">@_dashboard.ActiveProducts / @_dashboard.TotalProducts</div>
+                    <div class="small text-muted mt-1">Kategorie: @_dashboard.TotalCategories · Niski stan: @_dashboard.LowStockProducts.Count</div>
+                </div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a class="card kpi-card text-decoration-none text-reset h-100" href="admin/discounts">
+                <div class="card-body">
+                    <div class="text-muted small">Aktywne kody rabatowe</div>
+                    <div class="fs-3 fw-bold mt-1">@_dashboard.ActiveDiscountCodesCount</div>
+                    <div class="small text-muted mt-1">Zarządzaj kuponami →</div>
+                </div>
+            </a>
+        </div>
+    </div>
+}
+else if (_error is null)
+{
+    <p class="text-muted"><em>Wczytywanie podsumowania…</em></p>
+}
+
+@code {
+    private AdminDashboardDto? _dashboard;
+    private ApiError? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Api.GetDashboardAsync();
+        _error = result.Error;
+        _dashboard = result.IsSuccess ? result.Value : null;
+    }
+}

@@ -1,0 +1,339 @@
+@page "/admin/discounts"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>Kody rabatowe</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="mb-0">Kody rabatowe i kupony</h1>
+        <div class="text-muted small">Kody wielokrotnego użytku oraz jednorazowe kupony przypisane do konkretnych klientów</div>
+    </div>
+    <a class="btn btn-primary" href="admin/discounts/new">+ Dodaj kod rabatowy</a>
+</div>
+
+<div class="card p-3 mb-3">
+    <form class="row g-2 align-items-end" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
+        <div class="col-md-4">
+            <label for="disc-search" class="form-label small text-muted mb-1">Szukaj</label>
+            <input id="disc-search" type="search" class="form-control form-control-sm" placeholder="Kod, e-mail klienta lub notatka…"
+                   @bind="_search" maxlength="100" />
+        </div>
+        <div class="col-6 col-md-3">
+            <label for="disc-filter" class="form-label small text-muted mb-1">Status / typ</label>
+            <select id="disc-filter" class="form-select form-select-sm" @bind="_filter" @bind:after="ApplyFiltersAsync">
+                <option value="all">Wszystkie</option>
+                <option value="active">Aktywne</option>
+                <option value="one-time">Jednorazowe</option>
+                <option value="exhausted">Wykorzystane</option>
+                <option value="expired">Wygasłe</option>
+                <option value="inactive">Nieaktywne</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-3">
+            <label for="disc-sort" class="form-label small text-muted mb-1">Sortowanie</label>
+            <select id="disc-sort" class="form-select form-select-sm" @bind="_sort" @bind:after="ApplyFiltersAsync">
+                <option value="newest">Najnowsze</option>
+                <option value="code-asc">Kod A–Z</option>
+                <option value="used-desc">Najczęściej używane</option>
+                <option value="value-desc">Wartość malejąco</option>
+            </select>
+        </div>
+        <div class="col-auto d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-primary">Szukaj</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFiltersAsync">Wyczyść filtry</button>
+        </div>
+    </form>
+</div>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_codes is null)
+{
+    @if (_error is null)
+    {
+        <p><em>Wczytywanie…</em></p>
+    }
+}
+else if (_filteredCount == 0)
+{
+    <div class="card p-4 text-center text-muted">
+        Brak kodów rabatowych spełniających wybrane kryteria.
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Kod</th>
+                        <th>Rabat</th>
+                        <th>Użycia</th>
+                        <th>Klient</th>
+                        <th>Ważność</th>
+                        <th>Status</th>
+                        <th>Notatka</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _paged)
+                    {
+                        var now = DateTimeOffset.UtcNow;
+                        var exhausted = item.MaxUses.HasValue && item.UsedCount >= item.MaxUses.Value;
+                        var expired = item.EndsAt.HasValue && now > item.EndsAt.Value;
+                        var scheduled = item.StartsAt.HasValue && now < item.StartsAt.Value;
+                        <tr>
+                            <td><span class="promo-code-chip">@item.Code</span></td>
+                            <td class="fw-semibold text-nowrap">
+                                @(item.DiscountType == DiscountValueType.Percentage
+                                    ? $"-{item.DiscountValue:0}%"
+                                    : $"-{Format.Price(item.DiscountValue)}")
+                            </td>
+                            <td class="text-nowrap">
+                                @if (item.MaxUses == 1)
+                                {
+                                    <span>@item.UsedCount / 1 <span class="badge text-bg-light border">jednorazowy</span></span>
+                                }
+                                else if (item.MaxUses is { } max)
+                                {
+                                    <span>@item.UsedCount / @max</span>
+                                }
+                                else
+                                {
+                                    <span>@item.UsedCount / &infin;</span>
+                                }
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(item.AssignedEmail))
+                                {
+                                    <span class="small">@item.AssignedEmail</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">Dla wszystkich</span>
+                                }
+                            </td>
+                            <td class="small text-nowrap">
+                                @if (item.StartsAt is null && item.EndsAt is null)
+                                {
+                                    <span class="text-muted">Bezterminowy</span>
+                                }
+                                else
+                                {
+                                    <div>@(item.StartsAt is { } s ? $"od {Format.Date(s)}" : "")</div>
+                                    <div>@(item.EndsAt is { } e ? $"do {Format.Date(e)}" : "")</div>
+                                }
+                            </td>
+                            <td>
+                                @if (!item.IsActive)
+                                {
+                                    <span class="badge text-bg-secondary">Nieaktywny</span>
+                                }
+                                else if (exhausted)
+                                {
+                                    <span class="badge text-bg-dark">Wykorzystany</span>
+                                }
+                                else if (expired)
+                                {
+                                    <span class="badge text-bg-danger">Wygasł</span>
+                                }
+                                else if (scheduled)
+                                {
+                                    <span class="badge text-bg-warning">Zaplanowany</span>
+                                }
+                                else
+                                {
+                                    <span class="badge text-bg-success">Aktywny</span>
+                                }
+                            </td>
+                            <td class="small text-muted" style="max-width: 14rem">@item.Note</td>
+                            <td class="text-end text-nowrap">
+                                <a class="btn btn-sm btn-outline-secondary" href="admin/discounts/@item.Id">Edytuj</a>
+                                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="() => DeleteAsync(item)">Usuń</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <Pager Page="_page"
+           TotalPages="_totalPages"
+           TotalCount="_filteredCount"
+           PageSize="_pageSize"
+           PageChanged="GoToPageAsync"
+           PageSizeChanged="ChangePageSizeAsync" />
+}
+
+<ConfirmDialog @ref="_dialog" />
+
+@code {
+    private const string StorageKey = "discounts";
+    private const int DefaultPageSize = 10;
+
+    private ConfirmDialog? _dialog;
+
+    private IReadOnlyList<DiscountCodeDto>? _codes;
+    private IReadOnlyList<DiscountCodeDto> _paged = [];
+    private ApiError? _error;
+    private bool _busy;
+
+    private string? _search;
+    private string _filter = "all";
+    private string _sort = "newest";
+    private int _page = 1;
+    private int _pageSize = DefaultPageSize;
+    private int _filteredCount;
+    private int _totalPages;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var saved = await FilterState.LoadAsync<DiscountListState>(StorageKey);
+        ApplyState(saved ?? DiscountListState.Default);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.GetDiscountCodesAsync();
+        if (result.IsSuccess)
+        {
+            _codes = result.Value;
+            RebuildView();
+            if (_totalPages > 0 && _page > _totalPages)
+            {
+                _page = _totalPages;
+                await SaveStateAsync();
+                RebuildView();
+            }
+        }
+        else
+        {
+            _error = result.Error;
+        }
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        _page = 1;
+        await SaveStateAsync();
+        RebuildView();
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        _page = page;
+        await SaveStateAsync();
+        RebuildView();
+    }
+
+    private async Task ChangePageSizeAsync(int pageSize)
+    {
+        _pageSize = pageSize;
+        _page = 1;
+        await SaveStateAsync();
+        RebuildView();
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        ApplyState(DiscountListState.Default);
+        await FilterState.ClearAsync(StorageKey);
+        RebuildView();
+    }
+
+    private void RebuildView()
+    {
+        if (_codes is null)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        IEnumerable<DiscountCodeDto> query = _codes;
+
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            var term = _search.Trim();
+            query = query.Where(d =>
+                d.Code.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (d.AssignedEmail?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (d.Note?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+
+        query = _filter switch
+        {
+            "active" => query.Where(d => d.IsActive
+                                         && (d.MaxUses is null || d.UsedCount < d.MaxUses.Value)
+                                         && (!d.StartsAt.HasValue || now >= d.StartsAt.Value)
+                                         && (!d.EndsAt.HasValue || now <= d.EndsAt.Value)),
+            "one-time" => query.Where(d => d.MaxUses == 1),
+            "exhausted" => query.Where(d => d.MaxUses.HasValue && d.UsedCount >= d.MaxUses.Value),
+            "expired" => query.Where(d => d.EndsAt.HasValue && now > d.EndsAt.Value),
+            "inactive" => query.Where(d => !d.IsActive),
+            _ => query
+        };
+
+        query = _sort switch
+        {
+            "code-asc" => query.OrderBy(d => d.Code),
+            "used-desc" => query.OrderByDescending(d => d.UsedCount).ThenBy(d => d.Code),
+            "value-desc" => query.OrderByDescending(d => d.DiscountValue).ThenBy(d => d.Code),
+            _ => query.OrderByDescending(d => d.CreatedAt)
+        };
+
+        var filtered = query.ToList();
+        _filteredCount = filtered.Count;
+        _totalPages = _filteredCount == 0 ? 0 : (int)Math.Ceiling(_filteredCount / (double)_pageSize);
+        if (_totalPages > 0 && _page > _totalPages)
+        {
+            _page = _totalPages;
+        }
+        _paged = filtered.Skip((_page - 1) * _pageSize).Take(_pageSize).ToList();
+    }
+
+    private async Task DeleteAsync(DiscountCodeDto item)
+    {
+        var details = item.UsedCount > 0
+            ? $"Kod został już użyty {item.UsedCount} razy. Zostanie trwale usunięty z listy aktywnych kuponów."
+            : "Kod przestanie działać i nie będzie można go przywrócić.";
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Usunąć kod rabatowy?",
+                $"Czy na pewno chcesz usunąć kod „{item.Code}”?",
+                confirmText: "Usuń kod",
+                tone: DialogTone.Danger,
+                details: details))
+        {
+            return;
+        }
+
+        _busy = true;
+        var result = await Api.DeleteDiscountCodeAsync(item.Id);
+        _error = result.Error;
+        if (result.IsSuccess)
+        {
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+
+    private void ApplyState(DiscountListState state)
+    {
+        _search = state.Search;
+        _filter = state.Filter;
+        _sort = state.Sort;
+        _page = Math.Max(1, state.Page);
+        _pageSize = state.PageSize is 5 or 10 or 20 or 50 ? state.PageSize : DefaultPageSize;
+    }
+
+    private Task SaveStateAsync() => FilterState.SaveAsync(StorageKey,
+        new DiscountListState(_search, _filter, _sort, _page, _pageSize));
+
+    private sealed record DiscountListState(string? Search, string Filter, string Sort, int Page, int PageSize)
+    {
+        public static readonly DiscountListState Default = new(null, "all", "newest", 1, DefaultPageSize);
+    }
+}

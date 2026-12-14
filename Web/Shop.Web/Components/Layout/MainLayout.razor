@@ -7,18 +7,26 @@
 
     <main>
         <div class="top-row px-4 gap-3">
-            <AuthorizeView>
-                <Authorized>
-                    <span class="text-muted small">@context.User.FindFirst(ShopClaims.Email)?.Value</span>
-                    <form action="account/logout" method="post" class="d-inline">
-                        <AntiforgeryToken />
-                        <button type="submit" class="btn btn-link p-0">Wyloguj</button>
-                    </form>
-                </Authorized>
-                <NotAuthorized>
-                    <a href="account/login">Zaloguj się</a>
-                </NotAuthorized>
-            </AuthorizeView>
+            <button type="button" class="btn btn-sm btn-outline-secondary sidebar-toggle-btn"
+                    onclick="window.shopToggleSidebar()"
+                    title="Pokaż lub ukryj pasek boczny"
+                    aria-label="Pokaż lub ukryj pasek boczny">
+                &#9776; Menu
+            </button>
+
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary"
+                        onclick="window.shopUi.toggleTheme()"
+                        title="Przełącz tryb jasny / ciemny"
+                        aria-label="Przełącz tryb jasny / ciemny">
+                    &#9680; Motyw
+                </button>
+                <AuthorizeView>
+                    <NotAuthorized>
+                        <a href="account/login">Zaloguj się</a>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
         </div>
 
         <article class="content px-4">

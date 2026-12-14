@@ -1,0 +1,199 @@
+@implements IDisposable
+
+@if (_isOpen)
+{
+    <div class="shop-modal-backdrop"
+         @ref="_backdropRef"
+         tabindex="-1"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="@_titleId"
+         aria-describedby="@_descId"
+         @onclick="Cancel"
+         @onkeydown="HandleKeyDown">
+        <div class="shop-modal-card shop-modal-@ToneClass" @onclick:stopPropagation="true">
+            <button type="button"
+                    class="shop-modal-close"
+                    aria-label="Zamknij"
+                    @onclick="Cancel">
+                &times;
+            </button>
+
+            <div class="shop-modal-header">
+                <div class="shop-modal-icon" aria-hidden="true">
+                    @switch (_tone)
+                    {
+                        case DialogTone.Danger:
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                                <line x1="12" y1="9" x2="12" y2="13" />
+                                <line x1="12" y1="17" x2="12.01" y2="17" />
+                            </svg>
+                            break;
+                        case DialogTone.Warning:
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10" />
+                                <line x1="12" y1="8" x2="12" y2="12" />
+                                <line x1="12" y1="16" x2="12.01" y2="16" />
+                            </svg>
+                            break;
+                        case DialogTone.Success:
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="m9 12 2 2 4-4" />
+                            </svg>
+                            break;
+                        default:
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10" />
+                                <line x1="12" y1="16" x2="12" y2="12" />
+                                <line x1="12" y1="8" x2="12.01" y2="8" />
+                            </svg>
+                            break;
+                    }
+                </div>
+                <h2 id="@_titleId" class="shop-modal-title">@_title</h2>
+            </div>
+
+            <div class="shop-modal-body">
+                <p id="@_descId" class="shop-modal-message">@_message</p>
+                @if (!string.IsNullOrWhiteSpace(_details))
+                {
+                    <div class="shop-modal-details">@_details</div>
+                }
+            </div>
+
+            <div class="shop-modal-footer">
+                @if (_isConfirmMode)
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="Cancel">@_cancelText</button>
+                }
+                <button type="button" class="btn @ConfirmButtonClass" @onclick="Confirm">@_confirmText</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private readonly string _titleId = $"shop-modal-title-{Guid.NewGuid():N}";
+    private readonly string _descId = $"shop-modal-desc-{Guid.NewGuid():N}";
+
+    private ElementReference _backdropRef;
+    private TaskCompletionSource<bool>? _pending;
+    private bool _isOpen;
+    private bool _shouldFocus;
+    private bool _isConfirmMode = true;
+    private string _title = string.Empty;
+    private string _message = string.Empty;
+    private string? _details;
+    private string _confirmText = "Potwierdź";
+    private string _cancelText = "Anuluj";
+    private DialogTone _tone = DialogTone.Danger;
+
+    private string ToneClass => _tone switch
+    {
+        DialogTone.Danger => "danger",
+        DialogTone.Warning => "warning",
+        DialogTone.Success => "success",
+        _ => "info"
+    };
+
+    private string ConfirmButtonClass => _tone switch
+    {
+        DialogTone.Danger => "btn-danger",
+        DialogTone.Warning => "btn-warning",
+        DialogTone.Success => "btn-success",
+        _ => "btn-primary"
+    };
+
+    public Task<bool> ConfirmAsync(
+        string title,
+        string message,
+        string confirmText = "Potwierdź",
+        string cancelText = "Anuluj",
+        DialogTone tone = DialogTone.Danger,
+        string? details = null)
+    {
+        _pending?.TrySetResult(false);
+        _pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _isConfirmMode = true;
+        _title = title;
+        _message = message;
+        _confirmText = confirmText;
+        _cancelText = cancelText;
+        _tone = tone;
+        _details = details;
+        _isOpen = true;
+        _shouldFocus = true;
+
+        StateHasChanged();
+        return _pending.Task;
+    }
+
+    public async Task AlertAsync(
+        string title,
+        string message,
+        string okText = "Rozumiem",
+        DialogTone tone = DialogTone.Info,
+        string? details = null)
+    {
+        _pending?.TrySetResult(false);
+        _pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _isConfirmMode = false;
+        _title = title;
+        _message = message;
+        _confirmText = okText;
+        _cancelText = string.Empty;
+        _tone = tone;
+        _details = details;
+        _isOpen = true;
+        _shouldFocus = true;
+
+        StateHasChanged();
+        await _pending.Task;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_isOpen && _shouldFocus)
+        {
+            _shouldFocus = false;
+            try
+            {
+                await _backdropRef.FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException)
+            {
+            }
+        }
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            Cancel();
+        }
+    }
+
+    private void Confirm() => Resolve(true);
+
+    private void Cancel() => Resolve(false);
+
+    private void Resolve(bool accepted)
+    {
+        _isOpen = false;
+        var pending = _pending;
+        _pending = null;
+        StateHasChanged();
+        pending?.TrySetResult(accepted);
+    }
+
+    public void Dispose()
+    {
+        _pending?.TrySetResult(false);
+        _pending = null;
+    }
+}

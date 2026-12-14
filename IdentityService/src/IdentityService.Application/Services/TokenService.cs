@@ -20,6 +20,7 @@ public sealed class TokenService(
     IUserRoleRepository userRoles,
     ISecurityEventLog securityLog,
     IRequestContext request,
+    IUnitOfWork unitOfWork,
     IOptions<JwtOptions> jwtOptions,
     TimeProvider timeProvider)
 {
@@ -41,6 +42,12 @@ public sealed class TokenService(
             return AuthErrors.SessionExpired;
         }
 
+        var now = timeProvider.GetUtcNow();
+        if (existing.IsRevoked || existing.IsExpired(now))
+        {
+            return AuthErrors.SessionExpired;
+        }
+
         var user = existing.User;
         if (!user.EmailConfirmed || await userManager.IsLockedOutAsync(user))
         {
@@ -54,16 +61,18 @@ public sealed class TokenService(
             return newToken.Error;
         }
 
-        var rotated = existing.Rotate(timeProvider.GetUtcNow(), newToken.Value.TokenHash);
-        if (!rotated.IsSuccess)
+        return await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            return AuthErrors.SessionExpired;
-        }
+            if (await refreshTokens.TryRotateAsync(existing.Id, now, newToken.Value.TokenHash, ct) != 1)
+            {
+                return AuthErrors.SessionExpired;
+            }
 
-        refreshTokens.Add(newToken.Value);
-        await refreshTokens.SaveChangesAsync(ct);
+            refreshTokens.Add(newToken.Value);
+            await refreshTokens.SaveChangesAsync(ct);
 
-        return await CreateResponseAsync(user, newRawToken, newToken.Value);
+            return (Result<AuthTokensResponse>)await CreateResponseAsync(user, newRawToken, newToken.Value);
+        }, ct);
     }
 
     public async Task<UserId?> EndSessionAsync(string rawRefreshToken, CancellationToken ct = default)

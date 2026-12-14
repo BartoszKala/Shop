@@ -1,0 +1,180 @@
+@page "/admin/discounts/new"
+@page "/admin/discounts/{Id:guid}"
+@using System.Security.Cryptography
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>@Title</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="admin/discounts">Kody rabatowe</a></li>
+        <li class="breadcrumb-item active" aria-current="page">@Title</li>
+    </ol>
+</nav>
+
+<h1>@Title</h1>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_form is not null)
+{
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="col-lg-8">
+        <DataAnnotationsValidator />
+        <ServerValidation @ref="_serverValidation" />
+
+        <div class="card p-4 mb-3">
+            <div class="mb-3">
+                <label for="code" class="form-label">Kod rabatowy</label>
+                <div class="input-group">
+                    <InputText id="code" @bind-Value="_form.Code" class="form-control text-uppercase font-monospace"
+                               placeholder="Zostaw puste, aby wygenerować losowy (np. VIP-...)" />
+                    <button type="button" class="btn btn-outline-secondary" @onclick="GenerateCode">Wygeneruj kod</button>
+                </div>
+                <div class="form-text">3–50 znaków (litery A–Z, cyfry, - lub _). Idealne na kupon papierowy dla klienta.</div>
+                <ValidationMessage For="() => _form.Code" />
+            </div>
+
+            <div class="row">
+                <div class="col-sm-6 mb-3">
+                    <label for="discountType" class="form-label">Rodzaj rabatu</label>
+                    <InputSelect id="discountType" @bind-Value="_form.DiscountType" class="form-select">
+                        <option value="@DiscountValueType.Percentage">Procentowy (%)</option>
+                        <option value="@DiscountValueType.FixedAmount">Kwotowy (zł)</option>
+                    </InputSelect>
+                </div>
+                <div class="col-sm-6 mb-3">
+                    <label for="discountValue" class="form-label">
+                        @(_form.DiscountType == DiscountValueType.Percentage ? "Wartość (%)" : "Wartość (zł)")
+                    </label>
+                    <InputNumber id="discountValue" @bind-Value="_form.DiscountValue" class="form-control"
+                                 step="@(_form.DiscountType == DiscountValueType.Percentage ? "1" : "0.01")" min="0.01" />
+                    <ValidationMessage For="() => _form.DiscountValue" />
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-sm-4 mb-3">
+                    <label for="maxUses" class="form-label">Limit użyć</label>
+                    <div class="input-group">
+                        <InputNumber id="maxUses" @bind-Value="_form.MaxUses" class="form-control" min="1" placeholder="Bez limitu" />
+                        <button type="button" class="btn btn-outline-primary" @onclick="() => _form.MaxUses = 1"
+                                title="Ustaw jako kupon jednorazowy">
+                            Jednorazowy
+                        </button>
+                    </div>
+                    <ValidationMessage For="() => _form.MaxUses" />
+                </div>
+                <div class="col-sm-8 mb-3">
+                    <label for="assignedEmail" class="form-label">Przypisany e-mail klienta (opcjonalnie)</label>
+                    <InputText id="assignedEmail" @bind-Value="_form.AssignedEmail" class="form-control"
+                               placeholder="np. klient@example.com (puste = dla wszystkich)" />
+                    <ValidationMessage For="() => _form.AssignedEmail" />
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-sm-6 mb-3">
+                    <label for="startsAt" class="form-label">Ważny od (opcjonalnie)</label>
+                    <input id="startsAt" type="datetime-local" class="form-control" @bind="_form.StartsAt" />
+                    <ValidationMessage For="() => _form.StartsAt" />
+                </div>
+                <div class="col-sm-6 mb-3">
+                    <label for="endsAt" class="form-label">Ważny do (opcjonalnie)</label>
+                    <input id="endsAt" type="datetime-local" class="form-control" @bind="_form.EndsAt" />
+                    <ValidationMessage For="() => _form.EndsAt" />
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label for="note" class="form-label">Notatka / opis kuponu (opcjonalnie)</label>
+                <InputText id="note" @bind-Value="_form.Note" class="form-control"
+                           placeholder="np. Kupon papierowy dołączony do paczki #1234" />
+                <ValidationMessage For="() => _form.Note" />
+            </div>
+
+            <div class="form-check">
+                <InputCheckbox id="isActive" @bind-Value="_form.IsActive" class="form-check-input" />
+                <label for="isActive" class="form-check-label">Kod aktywny</label>
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@_saving">Zapisz</button>
+        <a class="btn btn-link" href="admin/discounts">Anuluj</a>
+    </EditForm>
+}
+
+@code {
+    private DiscountCodeForm? _form;
+    private ApiError? _error;
+    private bool _saving;
+    private ServerValidation? _serverValidation;
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    [SupplyParameterFromQuery(Name = "email")]
+    public string? PrefillEmail { get; set; }
+
+    [SupplyParameterFromQuery(Name = "oneTime")]
+    public bool? OneTime { get; set; }
+
+    [SupplyParameterFromQuery(Name = "note")]
+    public string? PrefillNote { get; set; }
+
+    private string Title => Id is null ? "Nowy kod rabatowy" : "Edycja kodu rabatowego";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is not { } id)
+        {
+            _form = new DiscountCodeForm
+            {
+                AssignedEmail = string.IsNullOrWhiteSpace(PrefillEmail) ? null : PrefillEmail.Trim(),
+                MaxUses = OneTime == true ? 1 : null,
+                Note = string.IsNullOrWhiteSpace(PrefillNote) ? null : PrefillNote.Trim()
+            };
+            if (OneTime == true)
+            {
+                GenerateCode();
+            }
+            return;
+        }
+
+        var result = await Api.GetDiscountCodeAsync(id);
+        if (result.IsSuccess)
+        {
+            _form = DiscountCodeForm.From(result.Value);
+        }
+        else
+        {
+            _error = result.Error;
+        }
+    }
+
+    private void GenerateCode()
+    {
+        if (_form is not null)
+        {
+            _form.Code = $"VIP-{RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 8)}";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        var result = Id is { } id
+            ? await Api.UpdateDiscountCodeAsync(id, _form!)
+            : await Api.CreateDiscountCodeAsync(_form!);
+        _saving = false;
+
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo("admin/discounts");
+            return;
+        }
+
+        _error = result.Error;
+        _serverValidation?.Display(result.Error);
+    }
+}

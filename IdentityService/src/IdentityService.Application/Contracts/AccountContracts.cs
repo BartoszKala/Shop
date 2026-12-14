@@ -35,6 +35,7 @@ public sealed record SessionResponse(
 public sealed record ChangePasswordRequest
 {
     [Required(ErrorMessage = "Obecne hasło jest wymagane.")]
+    [MaxLength(128)]
     public string CurrentPassword { get; init; } = string.Empty;
 
     [Required(ErrorMessage = "Nowe hasło jest wymagane.")]
@@ -51,6 +52,7 @@ public sealed record ChangeEmailRequest
     public string NewEmail { get; init; } = string.Empty;
 
     [Required(ErrorMessage = "Hasło jest wymagane.")]
+    [MaxLength(128)]
     public string Password { get; init; } = string.Empty;
 }
 
@@ -59,16 +61,17 @@ public sealed record ConfirmEmailChangeRequest
     [Required]
     public UserId UserId { get; init; }
 
-    [Required, EmailAddress]
+    [Required, EmailAddress, MaxLength(256)]
     public string Email { get; init; } = string.Empty;
 
-    [Required]
+    [Required, MaxLength(1024)]
     public string Code { get; init; } = string.Empty;
 }
 
 public sealed record PasswordRequest
 {
     [Required(ErrorMessage = "Hasło jest wymagane.")]
+    [MaxLength(128)]
     public string Password { get; init; } = string.Empty;
 }
 

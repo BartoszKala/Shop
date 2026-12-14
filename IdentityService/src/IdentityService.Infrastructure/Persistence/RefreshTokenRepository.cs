@@ -15,6 +15,13 @@ internal sealed class RefreshTokenRepository(AppIdentityDbContext db) : IRefresh
             .Include(t => t.User)
             .SingleOrDefaultAsync(t => t.TokenHash == tokenHash, ct);
 
+    public Task<int> TryRotateAsync(RefreshTokenId id, DateTimeOffset now, string replacedByHash, CancellationToken ct = default) =>
+        db.RefreshTokens
+            .Where(t => t.Id == id && t.RevokedAt == null && t.ExpiresAt > now)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.RevokedAt, now)
+                .SetProperty(t => t.ReplacedByTokenHash, replacedByHash), ct);
+
     public Task RevokeAllForUserAsync(UserId userId, DateTimeOffset now, CancellationToken ct = default) =>
         db.RefreshTokens
             .Where(t => t.UserId == userId && t.RevokedAt == null)

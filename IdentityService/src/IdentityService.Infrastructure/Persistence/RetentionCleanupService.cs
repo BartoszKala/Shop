@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using IdentityService.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -27,6 +28,7 @@ public sealed class RetentionOptions
 internal sealed class RetentionCleanupService(
     IServiceScopeFactory scopeFactory,
     IOptions<RetentionOptions> options,
+    IOptions<OutboxOptions> outboxOptions,
     TimeProvider timeProvider,
     ILogger<RetentionCleanupService> logger) : BackgroundService
 {
@@ -62,7 +64,11 @@ internal sealed class RetentionCleanupService(
         var events = await db.SecurityEvents.Where(e => e.OccurredAt < eventCutoff).ExecuteDeleteAsync(ct);
 
         var outboxCutoff = now.AddDays(-settings.ProcessedOutboxDays);
-        var outbox = await db.OutboxMessages.Where(m => m.ProcessedAt < outboxCutoff).ExecuteDeleteAsync(ct);
+        var maxAttempts = outboxOptions.Value.MaxAttempts;
+        var outbox = await db.OutboxMessages
+            .Where(m => m.ProcessedAt < outboxCutoff
+                        || (m.ProcessedAt == null && m.OccurredAt < outboxCutoff && m.Attempts >= maxAttempts))
+            .ExecuteDeleteAsync(ct);
 
         if (tokens + events + outbox > 0)
         {

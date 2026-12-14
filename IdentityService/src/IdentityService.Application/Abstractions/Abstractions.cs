@@ -35,6 +35,8 @@ public interface IRefreshTokenRepository
 
     Task<RefreshToken?> FindByHashAsync(string tokenHash, CancellationToken ct = default);
 
+    Task<int> TryRotateAsync(RefreshTokenId id, DateTimeOffset now, string replacedByHash, CancellationToken ct = default);
+
     Task RevokeAllForUserAsync(UserId userId, DateTimeOffset now, CancellationToken ct = default);
 
     Task<int> RevokeSessionAsync(UserId userId, SessionId sessionId, DateTimeOffset now, CancellationToken ct = default);

@@ -10,7 +10,7 @@ Najprościej przez Aspire z katalogu głównego repozytorium (`dotnet run --proj
 Bez Aspire:
 
 ```bash
-docker compose up -d          # PostgreSQL :5432, RabbitMQ :5672 (UI :15672), Mailpit :1025 (UI http://localhost:8025)
+docker compose up -d          # z katalogu głównego repozytorium: PostgreSQL :5432, RabbitMQ :5672 (UI :15672), Mailpit :1025 (UI http://localhost:8025)
 dotnet run --project src/IdentityService.Api --launch-profile https
 ```
 

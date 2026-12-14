@@ -3,21 +3,47 @@
 
 <PageTitle>Zamówienia</PageTitle>
 
-<h1>Zamówienia</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="mb-0">Zamówienia</h1>
+    <a class="btn btn-primary" href="admin/orders/new">Dodaj zamówienie</a>
+</div>
 
-<ul class="nav nav-pills mb-3">
-    <li class="nav-item">
-        <button type="button" class="nav-link @(Status is null ? "active" : null)" @onclick="() => FilterAsync(null)">Wszystkie</button>
-    </li>
-    @foreach (var status in Enum.GetValues<OrderStatus>())
-    {
+<div class="card p-3 mb-3">
+    <ul class="nav nav-pills mb-3">
         <li class="nav-item">
-            <button type="button" class="nav-link @(Status == status ? "active" : null)" @onclick="() => FilterAsync(status)">
-                @Format.StatusName(status)
-            </button>
+            <button type="button" class="nav-link @(_status is null ? "active" : null)" @onclick="() => FilterAsync(null)">Wszystkie</button>
         </li>
-    }
-</ul>
+        @foreach (var status in Enum.GetValues<OrderStatus>())
+        {
+            <li class="nav-item">
+                <button type="button" class="nav-link @(_status == status ? "active" : null)" @onclick="() => FilterAsync(status)">
+                    @Format.StatusName(status)
+                </button>
+            </li>
+        }
+    </ul>
+
+    <form class="row g-2 align-items-end" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <div class="col-md-5">
+            <label for="ord-search" class="form-label small text-muted mb-1">Szukaj</label>
+            <input id="ord-search" type="search" class="form-control form-control-sm"
+                   placeholder="Numer, odbiorca, e-mail lub kod rabatowy…" @bind="_search" maxlength="100" />
+        </div>
+        <div class="col-6 col-md-3">
+            <label for="ord-sort" class="form-label small text-muted mb-1">Sortowanie</label>
+            <select id="ord-sort" class="form-select form-select-sm" @bind="_sort" @bind:after="SearchAsync">
+                <option value="@OrderSort.Newest">Najnowsze</option>
+                <option value="@OrderSort.Oldest">Najstarsze</option>
+                <option value="@OrderSort.TotalDesc">Wartość malejąco</option>
+                <option value="@OrderSort.TotalAsc">Wartość rosnąco</option>
+            </select>
+        </div>
+        <div class="col-auto d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-primary">Szukaj</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFiltersAsync">Wyczyść filtry</button>
+        </div>
+    </form>
+</div>
 
 <ApiErrorAlert Error="_error" />
 
@@ -30,40 +56,134 @@
 }
 else if (_orders.Items.Count == 0)
 {
-    <p class="text-muted">Brak zamówień.</p>
+    <div class="card p-4 text-center text-muted">Brak zamówień spełniających wybrane kryteria.</div>
 }
 else
 {
-    <OrdersTable Orders="_orders.Items" />
-
-    <div class="d-flex justify-content-between align-items-center">
-        <span class="text-muted small">Zamówień: @_orders.TotalCount</span>
-        <Pager Page="_orders.Page" TotalPages="_orders.TotalPages" PageChanged="LoadAsync" />
+    <div class="card">
+        <OrdersTable Orders="_orders.Items" />
     </div>
+
+    <Pager Page="_orders.Page"
+           TotalPages="_orders.TotalPages"
+           TotalCount="_orders.TotalCount"
+           PageSize="_pageSize"
+           PageChanged="LoadPageAsync"
+           PageSizeChanged="ChangePageSizeAsync" />
 }
 
 @code {
-    private const int PageSize = 20;
+    private const string StorageKey = "orders";
+    private const int DefaultPageSize = 10;
 
     private PagedResponse<OrderSummaryDto>? _orders;
     private ApiError? _error;
+    private OrderStatus? _status;
+    private string? _search;
+    private OrderSort _sort = OrderSort.Newest;
+    private int _page = 1;
+    private int _pageSize = DefaultPageSize;
+    private string? _loadedStatusParam;
+    private bool _loaded;
 
     /// <summary>Filtr statusu z adresu – linki z pulpitu prowadzą np. do <c>?status=New</c>.</summary>
     [SupplyParameterFromQuery(Name = "status")]
-    public OrderStatus? Status { get; set; }
+    public string? StatusParam { get; set; }
 
-    protected override Task OnInitializedAsync() => LoadAsync(1);
-
-    private Task FilterAsync(OrderStatus? status)
+    protected override async Task OnParametersSetAsync()
     {
-        Status = status;
-        return LoadAsync(1);
+        var firstLoad = !_loaded;
+        var paramChanged = StatusParam != _loadedStatusParam;
+        if (!firstLoad && !paramChanged)
+        {
+            return;
+        }
+
+        if (firstLoad)
+        {
+            _loaded = true;
+            var saved = await FilterState.LoadAsync<OrderListState>(StorageKey);
+            ApplyState(saved ?? OrderListState.Default);
+        }
+
+        _loadedStatusParam = StatusParam;
+        if (!string.IsNullOrWhiteSpace(StatusParam))
+        {
+            _status = Enum.TryParse<OrderStatus>(StatusParam, ignoreCase: true, out var parsed)
+                && Enum.IsDefined(parsed)
+                ? parsed
+                : null;
+            _page = 1;
+            await SaveStateAsync();
+        }
+
+        await LoadAsync(_page);
+        if (_orders is not null && _orders.TotalPages > 0 && _page > _orders.TotalPages)
+        {
+            _page = _orders.TotalPages;
+            await SaveStateAsync();
+            await LoadAsync(_page);
+        }
+    }
+
+    private async Task FilterAsync(OrderStatus? status)
+    {
+        _status = status;
+        _page = 1;
+        await SaveStateAsync();
+        await LoadAsync(1);
+    }
+
+    private async Task SearchAsync()
+    {
+        _page = 1;
+        await SaveStateAsync();
+        await LoadAsync(1);
+    }
+
+    private async Task LoadPageAsync(int page)
+    {
+        _page = page;
+        await SaveStateAsync();
+        await LoadAsync(page);
+    }
+
+    private async Task ChangePageSizeAsync(int pageSize)
+    {
+        _pageSize = pageSize;
+        _page = 1;
+        await SaveStateAsync();
+        await LoadAsync(1);
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        ApplyState(OrderListState.Default);
+        await FilterState.ClearAsync(StorageKey);
+        await LoadAsync(1);
     }
 
     private async Task LoadAsync(int page)
     {
-        var result = await Api.SearchOrdersAsync(Status, page, PageSize);
+        var result = await Api.SearchOrdersAsync(_status, page, _pageSize, _search, _sort);
         _error = result.Error;
         _orders = result.IsSuccess ? result.Value : null;
+    }
+
+    private void ApplyState(OrderListState state)
+    {
+        _search = state.Search;
+        _status = state.Status;
+        _sort = state.Sort;
+        _page = Math.Max(1, state.Page);
+        _pageSize = state.PageSize is 5 or 10 or 20 or 50 ? state.PageSize : DefaultPageSize;
+    }
+
+    private Task SaveStateAsync() => FilterState.SaveAsync(StorageKey,
+        new OrderListState(_search, _status, _sort, _page, _pageSize));
+
+    private sealed record OrderListState(string? Search, OrderStatus? Status, OrderSort Sort, int Page, int PageSize)
+    {
+        public static readonly OrderListState Default = new(null, null, OrderSort.Newest, 1, DefaultPageSize);
     }
 }

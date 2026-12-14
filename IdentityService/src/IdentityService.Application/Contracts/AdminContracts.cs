@@ -33,7 +33,7 @@ public sealed record SearchUsersRequest
     [MaxLength(256)]
     public string? Search { get; init; }
 
-    [Range(1, int.MaxValue)]
+    [Range(1, PageRequest.MaxPage)]
     public int Page { get; init; } = 1;
 
     [Range(1, PageRequest.MaxPageSize)]

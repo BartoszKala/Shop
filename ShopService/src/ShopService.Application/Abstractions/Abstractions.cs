@@ -77,7 +77,30 @@ public interface IOrderRepository
     /// <summary>Czyta z bazy z pominięciem śledzonych encji – używane także po nieudanym zapisie równoległego żądania.</summary>
     Task<Order?> FindByIdempotencyKeyAsync(UserId userId, string idempotencyKey, CancellationToken ct = default);
 
-    Task<PagedResponse<OrderSummary>> SearchAsync(UserId? userId, OrderStatus? status, PageRequest page, CancellationToken ct = default);
+    Task<PagedResponse<OrderSummary>> SearchAsync(
+        UserId? userId, OrderStatus? status, PageRequest page, string? search = null, OrderSort sort = OrderSort.Newest, CancellationToken ct = default);
 
     void Add(Order order);
+}
+
+public interface IDiscountCodeRepository
+{
+    Task<IReadOnlyList<DiscountCodeResponse>> GetAllAsync(CancellationToken ct = default);
+
+    Task<DiscountCodeResponse?> GetAsync(DiscountCodeId id, CancellationToken ct = default);
+
+    Task<DiscountCode?> FindAsync(DiscountCodeId id, CancellationToken ct = default);
+
+    Task<IReadOnlyList<DiscountCode>> FindByCodesAsync(IReadOnlyCollection<string> normalizedCodes, CancellationToken ct = default);
+
+    Task<bool> CodeExistsAsync(string code, DiscountCodeId? exceptId, CancellationToken ct = default);
+
+    void Add(DiscountCode discountCode);
+
+    void Remove(DiscountCode discountCode);
+}
+
+public interface IDashboardQueries
+{
+    Task<AdminDashboardResponse> GetAdminDashboardAsync(CancellationToken ct = default);
 }

@@ -21,6 +21,7 @@ public sealed record UpdateMarketingConsentRequest
 public sealed record DeleteAccountRequest
 {
     [Required(ErrorMessage = "Hasło jest wymagane.")]
+    [MaxLength(128)]
     public string Password { get; init; } = string.Empty;
 }
 

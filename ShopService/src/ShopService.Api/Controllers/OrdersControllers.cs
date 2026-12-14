@@ -40,6 +40,26 @@ public sealed class OrdersController(OrderService orderService) : ControllerBase
     }
 
     /// <summary>Historia zamówień zalogowanego użytkownika.</summary>
+    [HttpPost]
+    [ProducesResponseType<OrderResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<OrderResponse>> Place(
+        AdminPlaceOrderRequest request,
+        [FromHeader(Name = OrdersController.IdempotencyKeyHeader)] string? idempotencyKey,
+        CancellationToken ct)
+    {
+        var result = await orderService.AdminPlaceAsync(request, idempotencyKey, ct);
+        if (!result.IsSuccess)
+        {
+            return this.ToProblem(result.Error);
+        }
+
+        var (order, isReplay) = result.Value;
+        return isReplay ? Ok(order) : CreatedAtAction(nameof(Get), new { id = order.Id }, order);
+    }
+
     [HttpGet]
     [ProducesResponseType<PagedResponse<OrderSummary>>(StatusCodes.Status200OK)]
     public async Task<PagedResponse<OrderSummary>> GetMine([FromQuery] PageRequest page, CancellationToken ct) =>
@@ -59,6 +79,26 @@ public sealed class OrdersController(OrderService orderService) : ControllerBase
 [Produces("application/json")]
 public sealed class AdminOrdersController(OrderService orderService) : ControllerBase
 {
+    [HttpPost]
+    [ProducesResponseType<OrderResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<OrderResponse>> Place(
+        AdminPlaceOrderRequest request,
+        [FromHeader(Name = OrdersController.IdempotencyKeyHeader)] string? idempotencyKey,
+        CancellationToken ct)
+    {
+        var result = await orderService.AdminPlaceAsync(request, idempotencyKey, ct);
+        if (!result.IsSuccess)
+        {
+            return this.ToProblem(result.Error);
+        }
+
+        var (order, isReplay) = result.Value;
+        return isReplay ? Ok(order) : CreatedAtAction(nameof(Get), new { id = order.Id }, order);
+    }
+
     [HttpGet]
     [ProducesResponseType<PagedResponse<OrderSummary>>(StatusCodes.Status200OK)]
     public async Task<PagedResponse<OrderSummary>> Search([FromQuery] OrderSearchRequest request, CancellationToken ct) =>
@@ -98,4 +138,12 @@ public sealed class AdminOrdersController(OrderService orderService) : Controlle
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<OrderResponse>> Cancel(OrderId id, CancellationToken ct) =>
         this.ToActionResult(await orderService.CancelAsync(id, ct));
+
+    [HttpPost("{id:guid}/discount")]
+    [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<OrderResponse>> ApplyDiscount(OrderId id, ApplyAdminDiscountRequest request, CancellationToken ct) =>
+        this.ToActionResult(await orderService.ApplyAdminDiscountAsync(id, request, ct));
 }

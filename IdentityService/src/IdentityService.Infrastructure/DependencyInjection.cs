@@ -13,7 +13,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using RabbitMQ.Client;
 
 namespace IdentityService.Infrastructure;
 
@@ -27,7 +26,6 @@ public static class DependencyInjection
         services.AddOptions<SigningKeyOptions>().BindConfiguration(SigningKeyOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<OutboxOptions>().BindConfiguration(OutboxOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<RetentionOptions>().BindConfiguration(RetentionOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
-        services.AddOptions<MessagingOptions>().BindConfiguration(MessagingOptions.SectionName);
         services.AddOptions<PasswordPolicyOptions>().BindConfiguration(PasswordPolicyOptions.SectionName);
         services.AddOptions<SeedOptions>().BindConfiguration(SeedOptions.SectionName);
 
@@ -97,11 +95,6 @@ public static class DependencyInjection
         services.AddScoped<IEmailService, OutboxEmailService>();
         services.AddScoped<IIntegrationEventPublisher, OutboxIntegrationEventPublisher>();
         services.AddTransient<IEmailDelivery, SmtpEmailSender>();
-
-        services.AddSingleton<IIntegrationEventSender>(sp =>
-            sp.GetRequiredService<IOptions<MessagingOptions>>().Value.Enabled
-                ? ActivatorUtilities.CreateInstance<RabbitMqIntegrationEventSender>(sp, sp.GetRequiredService<IConnection>())
-                : ActivatorUtilities.CreateInstance<LoggingIntegrationEventSender>(sp));
 
         services.AddHostedService<OutboxProcessor>();
     }

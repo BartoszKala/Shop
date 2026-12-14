@@ -33,6 +33,7 @@ public sealed record ConfirmEmailRequest
     public UserId UserId { get; init; }
 
     [Required]
+    [MaxLength(1024)]
     public string Code { get; init; } = string.Empty;
 }
 
@@ -40,6 +41,7 @@ public sealed record EmailRequest
 {
     [Required(ErrorMessage = "Adres e-mail jest wymagany.")]
     [EmailAddress(ErrorMessage = "Nieprawidłowy adres e-mail.")]
+    [MaxLength(256)]
     public string Email { get; init; } = string.Empty;
 }
 
@@ -47,15 +49,18 @@ public sealed record LoginRequest
 {
     [Required(ErrorMessage = "Adres e-mail jest wymagany.")]
     [EmailAddress(ErrorMessage = "Nieprawidłowy adres e-mail.")]
+    [MaxLength(256)]
     public string Email { get; init; } = string.Empty;
 
     [Required(ErrorMessage = "Hasło jest wymagane.")]
+    [MaxLength(128)]
     public string Password { get; init; } = string.Empty;
 }
 
 public sealed record TwoFactorLoginRequest
 {
     [Required]
+    [MaxLength(1024)]
     public string TwoFactorToken { get; init; } = string.Empty;
 
     [Required(ErrorMessage = "Kod jest wymagany.")]
@@ -66,6 +71,7 @@ public sealed record TwoFactorLoginRequest
 public sealed record RecoveryCodeLoginRequest
 {
     [Required]
+    [MaxLength(1024)]
     public string TwoFactorToken { get; init; } = string.Empty;
 
     [Required(ErrorMessage = "Kod odzyskiwania jest wymagany.")]
@@ -76,15 +82,16 @@ public sealed record RecoveryCodeLoginRequest
 public sealed record RefreshTokenRequest
 {
     [Required]
+    [MaxLength(1024)]
     public string RefreshToken { get; init; } = string.Empty;
 }
 
 public sealed record ResetPasswordRequest
 {
-    [Required, EmailAddress]
+    [Required, EmailAddress, MaxLength(256)]
     public string Email { get; init; } = string.Empty;
 
-    [Required]
+    [Required, MaxLength(1024)]
     public string Code { get; init; } = string.Empty;
 
     [Required(ErrorMessage = "Nowe hasło jest wymagane.")]

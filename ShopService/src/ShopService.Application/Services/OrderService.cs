@@ -10,6 +10,7 @@ namespace ShopService.Application.Services;
 public sealed class OrderService(
     IOrderRepository orders,
     IProductRepository products,
+    IDiscountCodeRepository discountCodes,
     ICurrentUser currentUser,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
@@ -18,13 +19,59 @@ public sealed class OrderService(
     /// Składa zamówienie. Z kluczem idempotencji ponowne wysłanie (podwójne kliknięcie, zerwane połączenie)
     /// zwraca istniejące zamówienie zamiast tworzyć drugie.
     /// </summary>
-    public async Task<Result<PlacedOrder>> PlaceAsync(PlaceOrderRequest request, string? idempotencyKey, CancellationToken ct)
+    public Task<Result<PlacedOrder>> PlaceAsync(PlaceOrderRequest request, string? idempotencyKey, CancellationToken ct) =>
+        PlaceCoreAsync(request, currentUser.Email, idempotencyKey, Money.Zero, adminDiscountReason: null, ct);
+
+    public async Task<Result<PlacedOrder>> AdminPlaceAsync(
+        AdminPlaceOrderRequest request, string? idempotencyKey, CancellationToken ct)
     {
+        var discount = Money.Create(request.AdminDiscount ?? 0m, nameof(request.AdminDiscount));
+        if (!discount.IsSuccess)
+        {
+            return discount.Error;
+        }
+
+        var customerEmail = string.IsNullOrWhiteSpace(request.CustomerEmail)
+            ? currentUser.Email
+            : request.CustomerEmail.Trim();
+
+        return await PlaceCoreAsync(request, customerEmail, idempotencyKey, discount.Value, request.AdminDiscountReason, ct);
+    }
+
+    private async Task<Result<PlacedOrder>> PlaceCoreAsync(
+        PlaceOrderRequest request,
+        string customerEmail,
+        string? idempotencyKey,
+        Money adminDiscount,
+        string? adminDiscountReason,
+        CancellationToken ct)
+    {
+        if (request.Items.Any(i => i is null))
+        {
+            return Error.Validation("Items", "Lista pozycji zawiera pusty element.");
+        }
+
+        if (idempotencyKey is not null)
+        {
+            idempotencyKey = idempotencyKey.Trim();
+            if (idempotencyKey.Length is 0 or > Order.IdempotencyKeyMaxLength)
+            {
+                return Error.Validation("Idempotency-Key", $"Klucz idempotencji musi mieć od 1 do {Order.IdempotencyKeyMaxLength} znaków.");
+            }
+        }
+
         var quantities = request.Items
             .GroupBy(i => i.ProductId)
             .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
+        var address = request.ShippingAddress.ToDomain();
+        var normalizedCodes = Order.NormalizeCodes(request.PromoCode, request.PromoCodes);
+        var normalizedPromoCode = normalizedCodes.Count > 0 ? string.Join(", ", normalizedCodes) : null;
+        var normalizedReason = adminDiscount == Money.Zero || string.IsNullOrWhiteSpace(adminDiscountReason)
+            ? null
+            : adminDiscountReason.Trim();
 
-        if (idempotencyKey is not null && await FindReplayAsync(idempotencyKey, quantities, ct) is { } replay)
+        if (idempotencyKey is not null
+            && await FindReplayAsync(idempotencyKey, quantities, address, normalizedPromoCode, adminDiscount, normalizedReason, ct) is { } replay)
         {
             return replay;
         }
@@ -35,9 +82,14 @@ public sealed class OrderService(
             return OrderErrors.ProductUnavailable;
         }
 
+        var vouchers = normalizedCodes.Count > 0
+            ? await discountCodes.FindByCodesAsync(normalizedCodes, ct)
+            : [];
+
         var lines = found.Select(p => new OrderLine(p, quantities[p.Id])).ToList();
-        var placed = Order.Place(currentUser.UserId, currentUser.Email, request.ShippingAddress.ToDomain(), lines,
-            idempotencyKey, timeProvider.GetUtcNow());
+        var placed = Order.Place(currentUser.UserId, customerEmail, address, lines,
+            idempotencyKey, timeProvider.GetUtcNow(), promoCode: null, adminDiscount, normalizedReason,
+            promoCodes: normalizedCodes, discountCodes: vouchers);
         if (!placed.IsSuccess)
         {
             return placed.Error;
@@ -51,7 +103,8 @@ public sealed class OrderService(
         }
 
         // Równoległe żądanie z tym samym kluczem mogło wygrać wyścig (unikalny indeks albo konflikt stanu magazynu)
-        if (idempotencyKey is not null && await FindReplayAsync(idempotencyKey, quantities, ct) is { } concurrentReplay)
+        if (idempotencyKey is not null
+            && await FindReplayAsync(idempotencyKey, quantities, address, normalizedPromoCode, adminDiscount, normalizedReason, ct) is { } concurrentReplay)
         {
             return concurrentReplay;
         }
@@ -60,7 +113,7 @@ public sealed class OrderService(
     }
 
     public Task<PagedResponse<OrderSummary>> GetMineAsync(PageRequest page, CancellationToken ct) =>
-        orders.SearchAsync(currentUser.UserId, null, page, ct);
+        orders.SearchAsync(currentUser.UserId, null, page, ct: ct);
 
     public async Task<Result<OrderResponse>> GetMineAsync(OrderId id, CancellationToken ct) =>
         await orders.FindAsync(id, ct) is { } order && order.UserId == currentUser.UserId
@@ -68,7 +121,7 @@ public sealed class OrderService(
             : OrderErrors.NotFound;
 
     public Task<PagedResponse<OrderSummary>> SearchAsync(OrderSearchRequest request, CancellationToken ct) =>
-        orders.SearchAsync(null, request.Status, request, ct);
+        orders.SearchAsync(null, request.Status, request, request.Search, request.Sort, ct);
 
     public async Task<Result<OrderResponse>> GetAsync(OrderId id, CancellationToken ct) =>
         await orders.FindAsync(id, ct) is { } order ? OrderResponse.From(order) : OrderErrors.NotFound;
@@ -85,6 +138,18 @@ public sealed class OrderService(
     /// <summary>Towar wraca do magazynu w handlerze zdarzenia OrderCancelled, w tej samej transakcji.</summary>
     public Task<Result<OrderResponse>> CancelAsync(OrderId id, CancellationToken ct) =>
         ExecuteAsync(id, (order, now) => order.Cancel(now), ct);
+
+    public async Task<Result<OrderResponse>> ApplyAdminDiscountAsync(
+        OrderId id, ApplyAdminDiscountRequest request, CancellationToken ct)
+    {
+        var amount = Money.Create(request.Amount, nameof(ApplyAdminDiscountRequest.Amount));
+        if (!amount.IsSuccess)
+        {
+            return amount.Error;
+        }
+
+        return await ExecuteAsync(id, (order, now) => order.ApplyAdminDiscount(amount.Value, request.Reason, now), ct);
+    }
 
     private async Task<Result<OrderResponse>> ExecuteAsync(OrderId id, Func<Order, DateTimeOffset, Result> action, CancellationToken ct)
     {
@@ -105,7 +170,13 @@ public sealed class OrderService(
     }
 
     private async Task<Result<PlacedOrder>?> FindReplayAsync(
-        string idempotencyKey, IReadOnlyDictionary<ProductId, int> quantities, CancellationToken ct)
+        string idempotencyKey,
+        IReadOnlyDictionary<ProductId, int> quantities,
+        ShippingAddress address,
+        string? normalizedPromoCode,
+        Money adminDiscount,
+        string? normalizedReason,
+        CancellationToken ct)
     {
         var existing = await orders.FindByIdempotencyKeyAsync(currentUser.UserId, idempotencyKey, ct);
         if (existing is null)
@@ -114,6 +185,10 @@ public sealed class OrderService(
         }
 
         return existing.HasSameLines(quantities)
+            && existing.ShippingAddress == address
+            && existing.AppliedPromoCode == normalizedPromoCode
+            && existing.AdminDiscount == adminDiscount
+            && existing.AdminDiscountReason == normalizedReason
             ? new PlacedOrder(OrderResponse.From(existing), IsReplay: true)
             : (Result<PlacedOrder>)OrderErrors.IdempotencyKeyReused;
     }

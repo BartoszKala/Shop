@@ -1,5 +1,6 @@
 using System.Text.Json;
 using IdentityService.Infrastructure.Email;
+using IdentityService.Infrastructure.Messaging;
 using IdentityService.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,6 +88,10 @@ internal sealed class OutboxProcessor(
 
             message.ProcessedAt = timeProvider.GetUtcNow();
             message.LastError = null;
+            if (message.Type == OutboxMessage.EmailType)
+            {
+                message.Payload = "{}";
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

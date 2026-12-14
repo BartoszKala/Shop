@@ -1,21 +1,73 @@
-@if (TotalPages > 1)
+@if (TotalCount is null or > 0)
 {
-    <nav aria-label="Stronicowanie">
-        <ul class="pagination pagination-sm mb-0">
-            <li class="page-item @(Page <= 1 ? "disabled" : null)">
-                <button type="button" class="page-link" @onclick="() => GoTo(Page - 1)">Poprzednia</button>
-            </li>
-            <li class="page-item disabled">
-                <span class="page-link">Strona @Page z @TotalPages</span>
-            </li>
-            <li class="page-item @(Page >= TotalPages ? "disabled" : null)">
-                <button type="button" class="page-link" @onclick="() => GoTo(Page + 1)">Następna</button>
-            </li>
-        </ul>
-    </nav>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+        <div class="d-flex flex-wrap align-items-center gap-2 text-muted small">
+            @if (TotalCount is > 0 && PageSize is > 0)
+            {
+                var start = (Page - 1) * PageSize.Value + 1;
+                var end = Math.Min(TotalCount.Value, Page * PageSize.Value);
+                <span>Wyświetlono <strong>@start–@end</strong> z <strong>@TotalCount</strong></span>
+            }
+            else if (TotalCount is > 0)
+            {
+                <span>Łącznie: <strong>@TotalCount</strong></span>
+            }
+
+            @if (PageSize is { } size && PageSizeChanged.HasDelegate)
+            {
+                <div class="d-flex align-items-center gap-1 ms-sm-2">
+                    <label for="pager-size" class="text-muted mb-0">Na stronie:</label>
+                    <select id="pager-size" class="form-select form-select-sm w-auto" value="@size" @onchange="OnPageSizeChanged">
+                        @foreach (var option in PageSizeOptions)
+                        {
+                            <option value="@option">@option</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+
+        @if (TotalPages >= 1)
+        {
+            <nav aria-label="Stronicowanie">
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item @(Page <= 1 ? "disabled" : null)">
+                        <button type="button" class="page-link" title="Pierwsza strona" aria-label="Pierwsza strona" @onclick="() => GoTo(1)">&laquo;</button>
+                    </li>
+                    <li class="page-item @(Page <= 1 ? "disabled" : null)">
+                        <button type="button" class="page-link" title="Poprzednia strona" aria-label="Poprzednia strona" @onclick="() => GoTo(Page - 1)">&lsaquo;</button>
+                    </li>
+
+                    @foreach (var token in BuildTokens())
+                    {
+                        if (token is null)
+                        {
+                            <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+                        }
+                        else
+                        {
+                            var pageNumber = token.Value;
+                            <li class="page-item @(pageNumber == Page ? "active" : null)">
+                                <button type="button" class="page-link" @onclick="() => GoTo(pageNumber)">@pageNumber</button>
+                            </li>
+                        }
+                    }
+
+                    <li class="page-item @(Page >= TotalPages ? "disabled" : null)">
+                        <button type="button" class="page-link" title="Następna strona" aria-label="Następna strona" @onclick="() => GoTo(Page + 1)">&rsaquo;</button>
+                    </li>
+                    <li class="page-item @(Page >= TotalPages ? "disabled" : null)">
+                        <button type="button" class="page-link" title="Ostatnia strona" aria-label="Ostatnia strona" @onclick="() => GoTo(TotalPages)">&raquo;</button>
+                    </li>
+                </ul>
+            </nav>
+        }
+    </div>
 }
 
 @code {
+    private static readonly int[] PageSizeOptions = [5, 10, 20, 50];
+
     [Parameter, EditorRequired]
     public int Page { get; set; }
 
@@ -23,8 +75,65 @@
     public int TotalPages { get; set; }
 
     [Parameter]
+    public int? TotalCount { get; set; }
+
+    [Parameter]
+    public int? PageSize { get; set; }
+
+    [Parameter]
     public EventCallback<int> PageChanged { get; set; }
 
+    [Parameter]
+    public EventCallback<int> PageSizeChanged { get; set; }
+
     private Task GoTo(int page) =>
-        page < 1 || page > TotalPages ? Task.CompletedTask : PageChanged.InvokeAsync(page);
+        page < 1 || page > TotalPages || page == Page ? Task.CompletedTask : PageChanged.InvokeAsync(page);
+
+    private Task OnPageSizeChanged(ChangeEventArgs e) =>
+        int.TryParse(e.Value?.ToString(), out var size) && size > 0
+            ? PageSizeChanged.InvokeAsync(size)
+            : Task.CompletedTask;
+
+    private IEnumerable<int?> BuildTokens()
+    {
+        if (TotalPages <= 7)
+        {
+            for (var p = 1; p <= TotalPages; p++)
+            {
+                yield return p;
+            }
+            yield break;
+        }
+
+        yield return 1;
+
+        var start = Math.Max(2, Page - 1);
+        var end = Math.Min(TotalPages - 1, Page + 1);
+
+        if (Page <= 3)
+        {
+            end = Math.Max(end, 4);
+        }
+        if (Page >= TotalPages - 2)
+        {
+            start = Math.Min(start, TotalPages - 3);
+        }
+
+        if (start > 2)
+        {
+            yield return null;
+        }
+
+        for (var p = start; p <= end; p++)
+        {
+            yield return p;
+        }
+
+        if (end < TotalPages - 1)
+        {
+            yield return null;
+        }
+
+        yield return TotalPages;
+    }
 }

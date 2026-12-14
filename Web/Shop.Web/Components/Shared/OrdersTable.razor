@@ -13,12 +13,15 @@
         <tbody>
             @foreach (var order in Orders)
             {
-                <tr>
-                    <td><a href="admin/orders/@order.Id" class="font-monospace">@Format.OrderNumber(order.Id)</a></td>
-                    <td>@Format.Date(order.CreatedAt)</td>
-                    <td>@order.CustomerEmail</td>
+                <tr class="@Format.StatusRowClass(order.Status)">
+                    <td><a href="admin/orders/@order.Id" class="font-monospace fw-semibold text-decoration-none">#@Format.OrderNumber(order.Id)</a></td>
+                    <td class="text-nowrap">@Format.Date(order.CreatedAt)</td>
+                    <td>
+                        <div class="fw-semibold">@order.Recipient</div>
+                        <div class="small text-muted">@order.CustomerEmail</div>
+                    </td>
                     <td class="text-end">@order.ItemCount</td>
-                    <td class="text-end">@Format.Price(order.Total)</td>
+                    <td class="text-end fw-semibold text-nowrap">@Format.Price(order.Total)</td>
                     <td><span class="badge @Format.StatusBadge(order.Status)">@Format.StatusName(order.Status)</span></td>
                 </tr>
             }

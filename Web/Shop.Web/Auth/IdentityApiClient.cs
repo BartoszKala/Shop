@@ -20,6 +20,14 @@ public sealed class IdentityApiClient(HttpClient http, ILogger<IdentityApiClient
     public Task<ApiResult<LoginResult>> LoginWithTwoFactorAsync(string twoFactorToken, string code, ClientInfo client, CancellationToken ct) =>
         PostAsync<LoginResult>("api/auth/login/2fa", new { twoFactorToken, code }, client, ct);
 
+    public Task<ApiResult<LoginResult>> LoginWithRecoveryCodeAsync(
+        string twoFactorToken, string recoveryCode, ClientInfo client, CancellationToken ct) =>
+        PostAsync<LoginResult>("api/auth/login/recovery-code", new { twoFactorToken, recoveryCode }, client, ct);
+
+    public Task<ApiResult<MessageDto>> ConfirmEmailChangeAsync(
+        Guid userId, string email, string code, ClientInfo client, CancellationToken ct) =>
+        PostAsync<MessageDto>("api/account/confirm-email-change", new { userId, email, code }, client, ct);
+
     /// <summary>
     /// Odświeżenie z obwodu Blazora nie ma dostępu do żądania HTTP, więc <paramref name="client"/> to dane zapamiętane
     /// przy logowaniu. Bez nich IdentityService policzyłby odświeżenia wszystkich użytkowników do jednego limitu (IP Shop.Web).
@@ -39,7 +47,10 @@ public sealed class IdentityApiClient(HttpClient http, ILogger<IdentityApiClient
                 logger.LogWarning("Revoking the session in IdentityService returned {StatusCode}", (int)response.StatusCode);
             }
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException
+                                   or Polly.Timeout.TimeoutRejectedException
+                                   or Polly.CircuitBreaker.BrokenCircuitException
+                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             logger.LogWarning(ex, "Revoking the session in IdentityService failed");
         }
@@ -53,7 +64,10 @@ public sealed class IdentityApiClient(HttpClient http, ILogger<IdentityApiClient
             using var response = await http.SendAsync(request, ct);
             return await ApiResult.ReadAsync<T>(response, ct);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException
+                                   or Polly.Timeout.TimeoutRejectedException
+                                   or Polly.CircuitBreaker.BrokenCircuitException
+                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             logger.LogWarning(ex, "IdentityService request {Uri} failed", uri);
             return ApiError.Unavailable;

@@ -1,41 +1,95 @@
-﻿<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">Sklep</a>
-    </div>
-</div>
-
-<input type="checkbox" title="Menu" class="navbar-toggler" />
-
-<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
-    <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Strona główna
-            </NavLink>
+﻿<div class="sidebar-shell">
+    <div class="top-row ps-3 navbar navbar-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="">
+                <span class="brand-badge">S</span>
+                <span>Sklep</span>
+            </a>
         </div>
+    </div>
 
-        <AuthorizeView Roles="@ShopClaims.AdminRole">
-            <div class="nav-section px-3">Panel administratora</div>
+    <div class="nav-scrollable">
+        <nav class="nav flex-column" onclick="document.documentElement.removeAttribute('data-sidebar-open')">
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin" Match="NavLinkMatch.All">
-                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Pulpit
+                <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                    <span class="nav-icon" aria-hidden="true">
+                        <svg viewBox="0 0 16 16" fill="currentColor" width="16" height="16"><path d="M6.5 14.5v-3.505c0-.245.25-.495.5-.495h2c.25 0 .5.25.5.5v3.5a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.146-.354L13 5.793V2.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v1.293L8.354 1.146a.5.5 0 0 0-.708 0l-6 6A.5.5 0 0 0 1.5 7.5v7a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 .5-.5Z"/></svg>
+                    </span>
+                    Strona główna
                 </NavLink>
             </div>
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/orders">
-                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Zamówienia
-                </NavLink>
+
+            <AuthorizeView Roles="@ShopClaims.AdminRole">
+                <div class="nav-section px-3">Panel administratora</div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="admin" Match="NavLinkMatch.All">
+                        <span class="nav-icon" aria-hidden="true">
+                            <svg viewBox="0 0 16 16" fill="currentColor" width="16" height="16"><path d="M0 0h16v16H0V0zm1 1v4h6V1H1zm8 0v8h6V1H9zM1 7v8h6V7H1zm8 4v4h6v-4H9z"/></svg>
+                        </span>
+                        Pulpit
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="admin/categories">
+                        <span class="nav-icon" aria-hidden="true">
+                            <svg viewBox="0 0 16 16" fill="currentColor" width="16" height="16"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h3A1.5 1.5 0 0 1 7 2.5v3A1.5 1.5 0 0 1 5.5 7h-3A1.5 1.5 0 0 1 1 5.5v-3zm8 0A1.5 1.5 0 0 1 10.5 1h3A1.5 1.5 0 0 1 15 2.5v3A1.5 1.5 0 0 1 13.5 7h-3A1.5 1.5 0 0 1 9 5.5v-3zm-8 8A1.5 1.5 0 0 1 2.5 9h3A1.5 1.5 0 0 1 7 10.5v3A1.5 1.5 0 0 1 5.5 15h-3A1.5 1.5 0 0 1 1 13.5v-3zm8 0A1.5 1.5 0 0 1 10.5 9h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 13.5v-3z"/></svg>
+                        </span>
+                        Kategorie
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="admin/products">
+                        <span class="nav-icon" aria-hidden="true">
+                            <svg viewBox="0 0 16 16" fill="currentColor" width="16" height="16"><path d="M8.186 1.113a.5.5 0 0 0-.372 0L1.846 3.5l2.404.961L10.404 2l-2.218-.887zm3.564 1.426L5.596 5 8 5.961 14.154 3.5l-2.404-.961zm3.25 1.7-6.5 2.6v7.922l6.5-2.6V4.24zM7.5 14.762V6.838L1 4.239v7.923l6.5 2.6zM7.443.184a1.5 1.5 0 0 1 1.114 0l7.129 2.852A.5.5 0 0 1 16 3.5v8.662a1 1 0 0 1-.629.928l-7.185 2.874a.5.5 0 0 1-.372 0L.63 13.09a1 1 0 0 1-.63-.928V3.5a.5.5 0 0 1 .314-.464L7.443.184z"/></svg>
+                        </span>
+                        Produkty
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="admin/orders">
+                        <span class="nav-icon" aria-hidden="true">
+                            <svg viewBox="0 0 16 16" fill="currentColor" width="16" height="16"><path d="M0 1.5A.5.5 0 0 1 .5 1H2a.5.5 0 0 1 .485.379L2.89 3H14.5a.5.5 0 0 1 .491.592l-1.5 8A.5.5 0 0 1 13 12H4a.5.5 0 0 1-.491-.408L2.01 3.607 1.61 2H.5a.5.5 0 0 1-.5-.5zM5 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+                        </span>
+                        Zamówienia
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="admin/discounts">
+                        <span class="nav-icon" aria-hidden="true">
+                            <svg viewBox="0 0 16 16" fill="currentColor" width="16" height="16"><path d="M2 1a1 1 0 0 0-1 1v4.586a1 1 0 0 0 .293.707l7 7a1 1 0 0 0 1.414 0l4.586-4.586a1 1 0 0 0 0-1.414l-7-7A1 1 0 0 0 6.586 1H2zm4 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/></svg>
+                        </span>
+                        Kody rabatowe
+                    </NavLink>
+                </div>
+            </AuthorizeView>
+
+            <AuthorizeView>
+                <Authorized>
+                    <div class="nav-section px-3">Konto</div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="settings">
+                            <span class="nav-icon" aria-hidden="true">
+                                <svg viewBox="0 0 16 16" fill="currentColor" width="16" height="16"><path d="M8 4.754a3.246 3.246 0 1 0 0 6.492 3.246 3.246 0 0 0 0-6.492zM5.754 8a2.246 2.246 0 1 1 4.492 0 2.246 2.246 0 0 1-4.492 0z"/><path d="M9.796 1.343c-.527-1.79-3.065-1.79-3.592 0l-.094.319a.873.873 0 0 1-1.255.52l-.292-.16c-1.64-.892-3.433.902-2.54 2.541l.159.292a.873.873 0 0 1-.52 1.255l-.319.094c-1.79.527-1.79 3.065 0 3.592l.319.094a.873.873 0 0 1 .52 1.255l-.16.292c-.892 1.64.901 3.434 2.541 2.54l.292-.159a.873.873 0 0 1 1.255.52l.094.319c.527 1.79 3.065 1.79 3.592 0l.094-.319a.873.873 0 0 1 1.255-.52l.292.16c1.64.893 3.434-.902 2.54-2.541l-.159-.292a.873.873 0 0 1 .52-1.255l.319-.094c1.79-.527 1.79-3.065 0-3.592l-.319-.094a.873.873 0 0 1-.52-1.255l.16-.292c.893-1.64-.902-3.433-2.541-2.54l-.292.159a.873.873 0 0 1-1.255-.52l-.094-.319zm-2.633.283c.246-.835 1.428-.835 1.674 0l.094.319a1.873 1.873 0 0 0 2.693 1.115l.291-.16c.764-.415 1.6.42 1.184 1.185l-.159.292a1.873 1.873 0 0 0 1.116 2.692l.318.094c.835.246.835 1.428 0 1.674l-.319.094a1.873 1.873 0 0 0-1.115 2.693l.16.291c.415.764-.42 1.6-1.185 1.184l-.291-.159a1.873 1.873 0 0 0-2.693 1.116l-.094.318c-.246.835-1.428.835-1.674 0l-.094-.319a1.873 1.873 0 0 0-2.692-1.115l-.292.16c-.764.415-1.6-.42-1.184-1.185l.159-.291A1.873 1.873 0 0 0 1.945 8.93l-.319-.094c-.835-.246-.835-1.428 0-1.674l.319-.094A1.873 1.873 0 0 0 3.06 4.377l-.16-.292c-.415-.764.42-1.6 1.185-1.184l.292.159a1.873 1.873 0 0 0 2.692-1.115l.094-.319z"/></svg>
+                            </span>
+                            Ustawienia
+                        </NavLink>
+                    </div>
+                </Authorized>
+            </AuthorizeView>
+        </nav>
+    </div>
+
+    <AuthorizeView>
+        <Authorized>
+            <div class="sidebar-footer">
+                <div class="small text-white-50 text-truncate" title="@context.User.FindFirst(ShopClaims.Email)?.Value">
+                    @context.User.FindFirst(ShopClaims.Email)?.Value
+                </div>
+                <form action="account/logout" method="post" class="mt-2">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-outline-light btn-sm w-100">Wyloguj</button>
+                </form>
             </div>
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/products">
-                    <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Produkty
-                </NavLink>
-            </div>
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/categories">
-                    <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Kategorie
-                </NavLink>
-            </div>
-        </AuthorizeView>
-    </nav>
+        </Authorized>
+    </AuthorizeView>
 </div>

@@ -11,6 +11,102 @@
     <link rel="stylesheet" href="@Assets["Shop.Web.styles.css"]" />
     <ImportMap />
     <link rel="icon" type="image/png" href="favicon.png" />
+    <script>
+        (function () {
+            var root = document.documentElement;
+            var mq = window.matchMedia('(prefers-color-scheme: dark)');
+
+            function applyTheme(mode) {
+                var effective = mode === 'system' ? (mq.matches ? 'dark' : 'light') : (mode === 'dark' ? 'dark' : 'light');
+                root.setAttribute('data-bs-theme', effective);
+                root.setAttribute('data-theme-pref', mode);
+            }
+
+            function applyAll() {
+                if (localStorage.getItem('shop.sidebar.collapsed') === 'true') {
+                    root.setAttribute('data-sidebar-collapsed', '');
+                } else {
+                    root.removeAttribute('data-sidebar-collapsed');
+                }
+
+                var theme = localStorage.getItem('shop.ui.theme') || 'light';
+                var pos = localStorage.getItem('shop.ui.sidebarPosition') || 'left';
+                var density = localStorage.getItem('shop.ui.density') || 'comfortable';
+                var accent = localStorage.getItem('shop.ui.accent') || 'indigo';
+
+                applyTheme(theme);
+                root.setAttribute('data-sidebar-position', pos === 'right' ? 'right' : 'left');
+                root.setAttribute('data-density', density === 'compact' ? 'compact' : 'comfortable');
+                root.setAttribute('data-accent', accent);
+            }
+
+            window.shopApplyUi = applyAll;
+            applyAll();
+            mq.addEventListener('change', function () {
+                if ((localStorage.getItem('shop.ui.theme') || 'light') === 'system') {
+                    applyTheme('system');
+                }
+            });
+
+            window.shopToggleSidebar = function () {
+                if (window.matchMedia('(max-width: 640.98px)').matches) {
+                    root.toggleAttribute('data-sidebar-open');
+                    return;
+                }
+                var collapsed = root.toggleAttribute('data-sidebar-collapsed');
+                localStorage.setItem('shop.sidebar.collapsed', collapsed ? 'true' : 'false');
+            };
+
+            window.shopUi = {
+                get: function () {
+                    return {
+                        theme: localStorage.getItem('shop.ui.theme') || 'light',
+                        effectiveTheme: root.getAttribute('data-bs-theme') || 'light',
+                        sidebarPosition: localStorage.getItem('shop.ui.sidebarPosition') || 'left',
+                        density: localStorage.getItem('shop.ui.density') || 'comfortable',
+                        accent: localStorage.getItem('shop.ui.accent') || 'indigo'
+                    };
+                },
+                setTheme: function (theme) {
+                    localStorage.setItem('shop.ui.theme', theme);
+                    applyTheme(theme);
+                    return window.shopUi.get();
+                },
+                toggleTheme: function () {
+                    var current = root.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light';
+                    return window.shopUi.setTheme(current === 'dark' ? 'light' : 'dark');
+                },
+                setSidebarPosition: function (pos) {
+                    var valid = pos === 'right' ? 'right' : 'left';
+                    localStorage.setItem('shop.ui.sidebarPosition', valid);
+                    root.setAttribute('data-sidebar-position', valid);
+                    return window.shopUi.get();
+                },
+                setDensity: function (density) {
+                    var valid = density === 'compact' ? 'compact' : 'comfortable';
+                    localStorage.setItem('shop.ui.density', valid);
+                    root.setAttribute('data-density', valid);
+                    return window.shopUi.get();
+                },
+                setAccent: function (accent) {
+                    localStorage.setItem('shop.ui.accent', accent);
+                    root.setAttribute('data-accent', accent);
+                    return window.shopUi.get();
+                },
+                clearSavedFilters: function () {
+                    var removed = 0;
+                    for (var i = localStorage.length - 1; i >= 0; i--) {
+                        var k = localStorage.key(i);
+                        if (k && k.indexOf('shop.admin.filters.') === 0) {
+                            localStorage.removeItem(k);
+                            removed++;
+                        }
+                    }
+                    return removed;
+                }
+            };
+        })();
+    </script>
     <HeadOutlet />
 </head>
 
@@ -18,6 +114,19 @@
     <Routes />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script>
+        (function () {
+            var attached = false;
+            function attach() {
+                if (!attached && window.Blazor && window.shopApplyUi) {
+                    attached = true;
+                    window.Blazor.addEventListener('enhancedload', window.shopApplyUi);
+                }
+            }
+            attach();
+            document.addEventListener('DOMContentLoaded', attach);
+        })();
+    </script>
 </body>
 
 </html>

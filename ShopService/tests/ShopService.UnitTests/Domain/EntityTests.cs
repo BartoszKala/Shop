@@ -176,6 +176,51 @@ public sealed class ProductTests
         Assert.Equal(ErrorType.Validation, result.Error!.Type);
         Assert.Equal(1, product.Stock);
     }
+
+    [Fact]
+    public void SetPromotion_time_limited_applies_discount_only_within_window()
+    {
+        var product = Product.Create(CategoryId.New(), "Bidon", null, Money.From(100m), 5, null, true, Now).Value;
+
+        var set = product.SetPromotion(PromotionType.TimeLimited, 20, null, Now.AddHours(1), Now.AddHours(5), Now);
+
+        Assert.True(set.IsSuccess);
+        Assert.Equal(Money.From(100m), product.GetEffectivePrice(Now));
+        Assert.Equal(Money.From(80m), product.GetEffectivePrice(Now.AddHours(2)));
+        Assert.Equal(Money.From(100m), product.GetEffectivePrice(Now.AddHours(6)));
+    }
+
+    [Fact]
+    public void SetPromotion_promo_code_normalizes_and_matches_case_insensitively()
+    {
+        var product = Product.Create(CategoryId.New(), "Bidon", null, Money.From(100m), 5, null, true, Now).Value;
+
+        var set = product.SetPromotion(PromotionType.PromoCode, 25, " lato20 ", null, null, Now);
+
+        Assert.True(set.IsSuccess);
+        Assert.Equal("LATO20", product.PromotionCode);
+        Assert.Equal(Money.From(100m), product.GetEffectivePrice(Now));
+        Assert.Equal(Money.From(75m), product.GetEffectivePrice(Now, "LATO20"));
+        Assert.Equal(Money.From(75m), product.GetEffectivePrice(Now, "lato20"));
+
+        var cleared = product.SetPromotion(PromotionType.None, null, null, null, null, Now.AddMinutes(1));
+        Assert.True(cleared.IsSuccess);
+        Assert.Equal(PromotionType.None, product.PromotionType);
+        Assert.Null(product.PromotionCode);
+        Assert.Null(product.PromotionDiscountPercent);
+    }
+
+    [Fact]
+    public void SetPromotion_rejects_invalid_promo_code_or_missing_dates()
+    {
+        var product = Product.Create(CategoryId.New(), "Bidon", null, Money.From(100m), 5, null, true, Now).Value;
+
+        var badTime = product.SetPromotion(PromotionType.TimeLimited, 20, null, Now, null, Now);
+        Assert.True(badTime.Error!.Details!.ContainsKey(nameof(Product.PromotionEndsAt)));
+
+        var badCode = product.SetPromotion(PromotionType.PromoCode, 20, "AB", null, null, Now);
+        Assert.True(badCode.Error!.Details!.ContainsKey(nameof(Product.PromotionCode)));
+    }
 }
 
 public sealed class OrderTests
@@ -339,6 +384,150 @@ public sealed class OrderTests
         Assert.Equal("order.invalid_status_transition", result.Error!.Code);
         Assert.Equal(OrderStatus.Shipped, order.Status);
         Assert.Empty(order.DomainEvents);
+    }
+
+    [Fact]
+    public void Place_applies_time_limited_and_promo_code_and_admin_discount()
+    {
+        var timed = NewProduct(100m, 5);
+        timed.SetPromotion(PromotionType.TimeLimited, 20, null, Now.AddHours(-1), Now.AddHours(1), Now);
+
+        var coded = NewProduct(50m, 5);
+        coded.SetPromotion(PromotionType.PromoCode, 10, "KOD10", null, null, Now);
+
+        var result = Order.Place(
+            Customer,
+            "jan@shop.local",
+            Address,
+            [new OrderLine(timed, 1), new OrderLine(coded, 2)],
+            idempotencyKey: null,
+            Now,
+            promoCode: "kod10",
+            adminDiscount: Money.From(15m),
+            adminDiscountReason: "Stały klient");
+
+        Assert.True(result.IsSuccess);
+        var order = result.Value;
+        Assert.Equal("KOD10", order.AppliedPromoCode);
+        Assert.Equal(Money.From(170m), order.Subtotal); // 80 + 2 * 45
+        Assert.Equal(Money.From(15m), order.AdminDiscount);
+        Assert.Equal("Stały klient", order.AdminDiscountReason);
+        Assert.Equal(Money.From(155m), order.Total);
+    }
+
+    [Fact]
+    public void Place_rejects_invalid_promo_code_and_excessive_admin_discount_without_touching_stock()
+    {
+        var product = NewProduct(50m, 5);
+
+        var badCode = Order.Place(Customer, "jan@shop.local", Address, [new OrderLine(product, 1)], null, Now, promoCode: "NIEMA");
+        Assert.True(badCode.Error!.Details!.ContainsKey("PromoCode"));
+        Assert.Equal(5, product.Stock);
+
+        var tooBigDiscount = Order.Place(Customer, "jan@shop.local", Address, [new OrderLine(product, 1)], null, Now, adminDiscount: Money.From(60m));
+        Assert.True(tooBigDiscount.Error!.Details!.ContainsKey(nameof(Order.AdminDiscount)));
+        Assert.Equal(5, product.Stock);
+    }
+
+    [Fact]
+    public void ApplyAdminDiscount_updates_new_order_and_rejects_paid_order()
+    {
+        var order = NewOrder(); // 10 PLN
+
+        var ok = order.ApplyAdminDiscount(Money.From(3m), "Rabat", Now.AddMinutes(5));
+        Assert.True(ok.IsSuccess);
+        Assert.Equal(Money.From(10m), order.Subtotal);
+        Assert.Equal(Money.From(3m), order.AdminDiscount);
+        Assert.Equal(Money.From(7m), order.Total);
+
+        order.MarkAsPaid(Now.AddMinutes(10));
+        var rejected = order.ApplyAdminDiscount(Money.From(1m), null, Now.AddMinutes(11));
+        Assert.Equal("order.discount_not_allowed", rejected.Error!.Code);
+    }
+
+    [Fact]
+    public void Place_applies_multiple_codes_including_one_time_customer_voucher()
+    {
+        var codedProduct = NewProduct(100m, 5);
+        codedProduct.SetPromotion(PromotionType.PromoCode, 20, "KOD20", null, null, Now); // 80 PLN
+
+        var voucher = DiscountCode.Create(
+            "VIP-ONCE",
+            DiscountValueType.FixedAmount,
+            15m,
+            maxUses: 1,
+            assignedEmail: "jan@shop.local",
+            startsAt: null,
+            endsAt: Now.AddDays(30),
+            isActive: true,
+            note: "Kupon papierowy",
+            Now).Value;
+
+        var placed = Order.Place(
+            Customer,
+            "jan@shop.local",
+            Address,
+            [new OrderLine(codedProduct, 1)],
+            idempotencyKey: null,
+            Now,
+            promoCode: null,
+            adminDiscount: Money.From(5m),
+            adminDiscountReason: "Dodatkowy rabat",
+            promoCodes: ["kod20", "vip-once"],
+            discountCodes: [voucher]);
+
+        Assert.True(placed.IsSuccess);
+        var order = placed.Value;
+        Assert.Equal("KOD20, VIP-ONCE", order.AppliedPromoCode);
+        Assert.Equal(Money.From(80m), order.Subtotal);
+        Assert.Equal(Money.From(15m), order.PromoDiscount);
+        Assert.Equal(Money.From(5m), order.AdminDiscount);
+        Assert.Equal(Money.From(60m), order.Total);
+        Assert.Equal(1, voucher.UsedCount);
+
+        // Ponowna próba użycia jednorazowego kodu musi się nie powieść
+        var secondTry = Order.Place(
+            Customer,
+            "jan@shop.local",
+            Address,
+            [new OrderLine(NewProduct(50m, 5), 1)],
+            idempotencyKey: null,
+            Now,
+            promoCodes: ["VIP-ONCE"],
+            discountCodes: [voucher]);
+
+        Assert.False(secondTry.IsSuccess);
+        Assert.True(secondTry.Error!.Details!.ContainsKey("PromoCode"));
+    }
+}
+
+public sealed class DiscountCodeTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Create_and_redeem_respects_email_and_expiry_and_limit()
+    {
+        var voucher = DiscountCode.Create(
+            " vip-test ",
+            DiscountValueType.Percentage,
+            10m,
+            maxUses: 1,
+            assignedEmail: "vip@shop.local",
+            startsAt: Now.AddHours(-1),
+            endsAt: Now.AddHours(2),
+            isActive: true,
+            note: null,
+            Now).Value;
+
+        Assert.Equal("VIP-TEST", voucher.Code);
+        Assert.False(voucher.CanRedeem("other@shop.local", Now).IsSuccess);
+        Assert.False(voucher.CanRedeem("vip@shop.local", Now.AddHours(3)).IsSuccess);
+        Assert.Equal(Money.From(12.50m), voucher.CalculateDiscount(Money.From(125m)));
+
+        Assert.True(voucher.Redeem("VIP@shop.local", Now).IsSuccess);
+        Assert.Equal(1, voucher.UsedCount);
+        Assert.False(voucher.CanRedeem("vip@shop.local", Now).IsSuccess);
     }
 }
 

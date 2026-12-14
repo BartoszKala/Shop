@@ -1,58 +1,206 @@
 @page "/admin"
+@using System.Globalization
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
-<PageTitle>Panel administratora</PageTitle>
+<PageTitle>Pulpit – Panel administratora</PageTitle>
 
-<h1>Panel administratora</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h1 class="mb-0">Panel administratora</h1>
+        <div class="text-muted small">Przegląd sprzedaży, stanów magazynowych i zamówień</div>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-primary" href="admin/discounts/new">+ Kod rabatowy</a>
+        <a class="btn btn-primary" href="admin/orders/new">+ Nowe zamówienie</a>
+    </div>
+</div>
 
 <ApiErrorAlert Error="_error" />
 
-@if (_loaded)
+@if (_dashboard is not null)
 {
+    <AdminAlertsBanner Dashboard="_dashboard" />
+
     <div class="row g-3 mb-4">
         <div class="col-sm-6 col-xl-3">
-            <a class="card text-decoration-none h-100" href="admin/orders?status=New">
+            <div class="card kpi-card h-100">
                 <div class="card-body">
-                    <div class="text-muted small">Nowe zamówienia</div>
-                    <div class="fs-2 fw-semibold">@_newOrders</div>
+                    <div class="text-muted small">Przychód (bez anulowanych)</div>
+                    <div class="fs-2 fw-bold mt-1">@Format.Price(_dashboard.TotalRevenue)</div>
+                    <div class="small text-muted mt-1">Wszystkich zamówień: @_dashboard.TotalOrders</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a class="card kpi-card text-decoration-none text-reset h-100" href="admin/orders?status=New">
+                <div class="card-body">
+                    <div class="text-muted small">Nowe / do wysłania</div>
+                    <div class="fs-2 fw-bold mt-1 text-primary">@_dashboard.NewOrdersCount / @_dashboard.PaidOrdersCount</div>
+                    <div class="small text-muted mt-1">Wysłane: @_dashboard.ShippedOrdersCount · Dostarczone: @_dashboard.DeliveredOrdersCount</div>
                 </div>
             </a>
         </div>
         <div class="col-sm-6 col-xl-3">
-            <a class="card text-decoration-none h-100" href="admin/orders?status=Paid">
+            <a class="card kpi-card text-decoration-none text-reset h-100" href="admin/categories">
                 <div class="card-body">
-                    <div class="text-muted small">Opłacone – do wysłania</div>
-                    <div class="fs-2 fw-semibold">@_paidOrders</div>
+                    <div class="text-muted small">Produkty i kategorie</div>
+                    <div class="fs-2 fw-bold mt-1">@_dashboard.ActiveProducts <span class="fs-6 fw-normal text-muted">/ @_dashboard.TotalProducts</span></div>
+                    <div class="small text-muted mt-1">Kategorie: @_dashboard.TotalCategories · Niski stan: @_dashboard.LowStockProducts.Count</div>
                 </div>
             </a>
         </div>
         <div class="col-sm-6 col-xl-3">
-            <a class="card text-decoration-none h-100" href="admin/products">
+            <a class="card kpi-card text-decoration-none text-reset h-100" href="admin/discounts">
                 <div class="card-body">
-                    <div class="text-muted small">Produkty</div>
-                    <div class="fs-2 fw-semibold">@_products</div>
-                </div>
-            </a>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-            <a class="card text-decoration-none h-100" href="admin/categories">
-                <div class="card-body">
-                    <div class="text-muted small">Kategorie</div>
-                    <div class="fs-2 fw-semibold">@_categories</div>
+                    <div class="text-muted small">Aktywne kody rabatowe</div>
+                    <div class="fs-2 fw-bold mt-1">@_dashboard.ActiveDiscountCodesCount</div>
+                    <div class="small text-muted mt-1">Zarządzaj kodami i kuponami →</div>
                 </div>
             </a>
         </div>
     </div>
 
-    <h2 class="h5">Ostatnie zamówienia</h2>
-    @if (_latest.Count == 0)
-    {
-        <p class="text-muted">Brak zamówień.</p>
-    }
-    else
-    {
-        <OrdersTable Orders="_latest" />
-    }
+    <div class="row g-3 mb-4">
+        <div class="col-lg-7">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Sprzedaż z ostatnich 14 dni</span>
+                    <span class="small text-muted">
+                        @Format.Price(_dashboard.DailySales.Sum(d => d.Revenue)) (@_dashboard.DailySales.Sum(d => d.OrderCount) zam.)
+                    </span>
+                </div>
+                <div class="card-body">
+                    @{
+                        var maxRev = _dashboard.DailySales.Count > 0 ? _dashboard.DailySales.Max(d => d.Revenue) : 0m;
+                        if (maxRev <= 0m) { maxRev = 1m; }
+                    }
+                    <div class="chart-bar-wrap">
+                        @foreach (var point in _dashboard.DailySales)
+                        {
+                            var heightPct = point.Revenue > 0
+                                ? Math.Max(6m, Math.Round(point.Revenue / maxRev * 100m, 1))
+                                : 3m;
+                            var tooltip = $"{point.Date:dd.MM}: {Format.Price(point.Revenue)} ({point.OrderCount} zam.)";
+                            <div class="chart-bar-col" title="@tooltip">
+                                <div class="chart-bar @(point.Revenue == 0 ? "is-zero" : null)"
+                                     style="height: @heightPct.ToString("0.#", CultureInfo.InvariantCulture)%"></div>
+                                <div class="text-muted mt-1" style="font-size: 0.65rem">@point.Date.ToString("dd.MM")</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <div class="card-header">Struktura statusów zamówień</div>
+                <div class="card-body d-flex flex-wrap align-items-center gap-4">
+                    @{
+                        var segments = new (string Label, int Count, string Color)[]
+                        {
+                            ("Nowe", _dashboard.NewOrdersCount, "#4f46e5"),
+                            ("Opłacone", _dashboard.PaidOrdersCount, "#0891b2"),
+                            ("Wysłane", _dashboard.ShippedOrdersCount, "#d97706"),
+                            ("Dostarczone", _dashboard.DeliveredOrdersCount, "#059669"),
+                            ("Anulowane", _dashboard.CancelledOrdersCount, "#94a3b8")
+                        };
+                        var totalOrders = Math.Max(1, _dashboard.TotalOrders);
+                        const double r = 42d;
+                        const double circ = 2d * Math.PI * r;
+                        var offset = 0d;
+                    }
+                    <svg viewBox="0 0 120 120" width="140" height="140" class="flex-shrink-0" role="img" aria-label="Wykres statusów zamówień">
+                        <circle cx="60" cy="60" r="@r" fill="none" stroke="var(--shop-border)" stroke-width="16" />
+                        @if (_dashboard.TotalOrders > 0)
+                        {
+                            foreach (var seg in segments.Where(s => s.Count > 0))
+                            {
+                                var len = circ * seg.Count / totalOrders;
+                                var dash = $"{len.ToString("0.##", CultureInfo.InvariantCulture)} {(circ - len).ToString("0.##", CultureInfo.InvariantCulture)}";
+                                var dashOffset = (-offset).ToString("0.##", CultureInfo.InvariantCulture);
+                                offset += len;
+                                <circle cx="60" cy="60" r="@r" fill="none" stroke="@seg.Color" stroke-width="16"
+                                        stroke-dasharray="@dash" stroke-dashoffset="@dashOffset"
+                                        transform="rotate(-90 60 60)" />
+                            }
+                        }
+                        <text x="60" y="57" text-anchor="middle" font-size="18" font-weight="700" fill="var(--shop-text)">@_dashboard.TotalOrders</text>
+                        <text x="60" y="72" text-anchor="middle" font-size="9" fill="var(--shop-muted)">zamówień</text>
+                    </svg>
+
+                    <div class="flex-grow-1 d-flex flex-column gap-2">
+                        @foreach (var seg in segments)
+                        {
+                            <div class="d-flex justify-content-between align-items-center small">
+                                <span class="d-flex align-items-center gap-2">
+                                    <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:@seg.Color"></span>
+                                    <span>@seg.Label</span>
+                                </span>
+                                <span class="fw-semibold">@seg.Count</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Kategorie i sprzedaż</span>
+                    <a class="small text-decoration-none" href="admin/categories">Zarządzaj →</a>
+                </div>
+                <div class="card-body d-flex flex-column gap-3">
+                    @{
+                        var maxCatRev = _dashboard.CategoryStats.Count > 0 ? _dashboard.CategoryStats.Max(c => c.Revenue) : 0m;
+                        if (maxCatRev <= 0m) { maxCatRev = 1m; }
+                    }
+                    @foreach (var cat in _dashboard.CategoryStats)
+                    {
+                        var pct = cat.Revenue > 0 ? Math.Max(4m, Math.Round(cat.Revenue / maxCatRev * 100m, 1)) : 0m;
+                        <div>
+                            <div class="d-flex justify-content-between align-items-center small mb-1">
+                                <a class="fw-semibold text-decoration-none" href="admin/categories/@cat.Id/products">@cat.Name</a>
+                                <span>
+                                    @Format.Price(cat.Revenue)
+                                    <span class="text-muted">(@cat.ProductCount prod.)</span>
+                                    @if (cat.LowStockCount > 0)
+                                    {
+                                        <span class="badge text-bg-warning ms-1">@cat.LowStockCount niski stan</span>
+                                    }
+                                </span>
+                            </div>
+                            <div class="progress" style="height: 6px;">
+                                <div class="progress-bar" style="width: @pct.ToString("0.#", CultureInfo.InvariantCulture)%; background-color: #4f46e5;"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Ostatnie zamówienia</span>
+                    <a class="small text-decoration-none" href="admin/orders">Wszystkie →</a>
+                </div>
+                <div class="card-body p-0">
+                    @if (_dashboard.LatestOrders.Count == 0)
+                    {
+                        <p class="text-muted p-3 mb-0">Brak zamówień.</p>
+                    }
+                    else
+                    {
+                        <OrdersTable Orders="_dashboard.LatestOrders" />
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
 }
 else if (_error is null)
 {
@@ -60,33 +208,13 @@ else if (_error is null)
 }
 
 @code {
-    private bool _loaded;
+    private AdminDashboardDto? _dashboard;
     private ApiError? _error;
-    private int _newOrders;
-    private int _paidOrders;
-    private int _products;
-    private int _categories;
-    private IReadOnlyList<OrderSummaryDto> _latest = [];
 
     protected override async Task OnInitializedAsync()
     {
-        var newOrders = await Api.SearchOrdersAsync(OrderStatus.New, 1, 1);
-        var paidOrders = await Api.SearchOrdersAsync(OrderStatus.Paid, 1, 1);
-        var latest = await Api.SearchOrdersAsync(null, 1, 5);
-        var products = await Api.SearchProductsAsync(new ProductQuery(null, null, ProductSort.Newest, 1, 1));
-        var categories = await Api.GetCategoriesAsync();
-
-        _error = new ApiResult[] { newOrders, paidOrders, latest, products, categories }.FirstOrDefault(r => !r.IsSuccess)?.Error;
-        if (_error is not null)
-        {
-            return;
-        }
-
-        _newOrders = newOrders.Value.TotalCount;
-        _paidOrders = paidOrders.Value.TotalCount;
-        _latest = latest.Value.Items;
-        _products = products.Value.TotalCount;
-        _categories = categories.Value.Count;
-        _loaded = true;
+        var result = await Api.GetDashboardAsync();
+        _error = result.Error;
+        _dashboard = result.IsSuccess ? result.Value : null;
     }
 }

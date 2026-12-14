@@ -1,38 +1,102 @@
 @page "/admin/products"
+@page "/admin/categories/{CategoryId:guid}/products"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
-<PageTitle>Produkty</PageTitle>
+<PageTitle>@PageTitleText</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h1 class="mb-0">Produkty</h1>
-    <a class="btn btn-primary" href="admin/products/new">Dodaj produkt</a>
+@if (CategoryId is not null)
+{
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="admin/categories">Kategorie</a></li>
+            <li class="breadcrumb-item active" aria-current="page">@PageTitleText</li>
+        </ol>
+    </nav>
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div>
+        <h1 class="mb-0">@PageTitleText</h1>
+        @if (CategoryId is not null && CurrentCategory?.Description is not null)
+        {
+            <p class="text-muted mb-0 mt-1">@CurrentCategory.Description</p>
+        }
+    </div>
+    <div class="d-flex gap-2">
+        @if (CategoryId is { } categoryId)
+        {
+            <a class="btn btn-outline-secondary" href="admin/categories/@categoryId">Edytuj kategorię</a>
+            <a class="btn btn-primary" href="admin/products/new?categoryId=@categoryId">Dodaj produkt</a>
+        }
+        else
+        {
+            <a class="btn btn-primary" href="@AddProductHref">Dodaj produkt</a>
+        }
+    </div>
 </div>
 
-<form class="row g-2 mb-3" @onsubmit="SearchAsync" @onsubmit:preventDefault>
-    <div class="col-md-5">
-        <input type="search" class="form-control" placeholder="Szukaj po nazwie lub opisie…" @bind="_search" maxlength="100" />
-    </div>
-    <div class="col-md-3">
-        <select class="form-select" @bind="CategoryFilter" @bind:after="SearchAsync">
-            <option value="">Wszystkie kategorie</option>
-            @foreach (var category in _categories)
-            {
-                <option value="@category.Id">@category.Name</option>
-            }
-        </select>
-    </div>
-    <div class="col-md-2">
-        <select class="form-select" @bind="_sort" @bind:after="SearchAsync">
-            <option value="@ProductSort.Newest">Najnowsze</option>
-            <option value="@ProductSort.Name">Nazwa</option>
-            <option value="@ProductSort.PriceAsc">Cena rosnąco</option>
-            <option value="@ProductSort.PriceDesc">Cena malejąco</option>
-        </select>
-    </div>
-    <div class="col-md-2">
-        <button type="submit" class="btn btn-outline-primary w-100">Szukaj</button>
-    </div>
-</form>
+<div class="card p-3 mb-3">
+    <form class="row g-2 align-items-end" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <div class="col-md-4 col-lg-3">
+            <label for="prod-search" class="form-label small text-muted mb-1">Szukaj</label>
+            <input id="prod-search" type="search" class="form-control form-control-sm" placeholder="Nazwa lub opis…"
+                   @bind="_search" maxlength="100" />
+        </div>
+        @if (CategoryId is null)
+        {
+            <div class="col-md-4 col-lg-2">
+                <label for="prod-cat" class="form-label small text-muted mb-1">Kategoria</label>
+                <select id="prod-cat" class="form-select form-select-sm" @bind="_categoryFilter" @bind:after="SearchAsync">
+                    <option value="">Wszystkie kategorie</option>
+                    @foreach (var category in _categories)
+                    {
+                        <option value="@category.Id">@category.Name</option>
+                    }
+                </select>
+            </div>
+        }
+        <div class="col-6 col-md-4 col-lg-2">
+            <label for="prod-active" class="form-label small text-muted mb-1">Widoczność</label>
+            <select id="prod-active" class="form-select form-select-sm" @bind="_activeFilter" @bind:after="SearchAsync">
+                <option value="all">Wszystkie</option>
+                <option value="active">Aktywne</option>
+                <option value="hidden">Ukryte</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <label for="prod-stock" class="form-label small text-muted mb-1">Stan magazynowy</label>
+            <select id="prod-stock" class="form-select form-select-sm" @bind="_stockFilter" @bind:after="SearchAsync">
+                <option value="@StockFilter.All">Wszystkie stany</option>
+                <option value="@StockFilter.InStock">Dostępne (&gt; 0)</option>
+                <option value="@StockFilter.Low">Niski stan (1–15)</option>
+                <option value="@StockFilter.OutOfStock">Brak (0 szt.)</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <label for="prod-promo" class="form-label small text-muted mb-1">Promocje</label>
+            <select id="prod-promo" class="form-select form-select-sm" @bind="_promoFilter" @bind:after="SearchAsync">
+                <option value="all">Wszystkie ceny</option>
+                <option value="promo">W promocji</option>
+                <option value="regular">Bez promocji</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <label for="prod-sort" class="form-label small text-muted mb-1">Sortowanie</label>
+            <select id="prod-sort" class="form-select form-select-sm" @bind="_sort" @bind:after="SearchAsync">
+                <option value="@ProductSort.Newest">Najnowsze</option>
+                <option value="@ProductSort.Name">Nazwa A–Z</option>
+                <option value="@ProductSort.PriceAsc">Cena rosnąco</option>
+                <option value="@ProductSort.PriceDesc">Cena malejąco</option>
+                <option value="@ProductSort.StockAsc">Stan rosnąco</option>
+                <option value="@ProductSort.StockDesc">Stan malejąco</option>
+            </select>
+        </div>
+        <div class="col-auto d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-primary">Szukaj</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFiltersAsync">Wyczyść filtry</button>
+        </div>
+    </form>
+</div>
 
 <ApiErrorAlert Error="_error" />
 
@@ -45,79 +109,134 @@
 }
 else if (_products.Items.Count == 0)
 {
-    <p class="text-muted">Brak produktów spełniających kryteria.</p>
+    <div class="card p-4 text-center text-muted">Brak produktów spełniających wybrane kryteria.</div>
 }
 else
 {
-    <div class="table-responsive">
-        <table class="table table-hover align-middle">
-            <thead>
-                <tr>
-                    <th>Nazwa</th>
-                    <th>Kategoria</th>
-                    <th class="text-end">Cena</th>
-                    <th class="text-end">Stan</th>
-                    <th>Widoczność</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var product in _products.Items)
-                {
-                    <tr class="@(product.IsActive ? null : "text-muted")">
-                        <td><a href="admin/products/@product.Id">@product.Name</a></td>
-                        <td>@product.CategoryName</td>
-                        <td class="text-end text-nowrap">@Format.Price(product.Price)</td>
-                        <td class="text-end">
-                            @if (product.Stock == 0)
-                            {
-                                <span class="badge text-bg-danger">brak</span>
-                            }
-                            else
-                            {
-                                @product.Stock
-                            }
-                        </td>
-                        <td>
-                            @if (product.IsActive)
-                            {
-                                <span class="badge text-bg-success">aktywny</span>
-                            }
-                            else
-                            {
-                                <span class="badge text-bg-secondary">ukryty</span>
-                            }
-                        </td>
-                        <td class="text-end text-nowrap">
-                            <a class="btn btn-sm btn-outline-secondary" href="admin/products/@product.Id">Edytuj</a>
-                            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="() => DeleteAsync(product)">Usuń</button>
-                        </td>
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Nazwa</th>
+                        @if (CategoryId is null)
+                        {
+                            <th>Kategoria</th>
+                        }
+                        <th class="text-end">Cena</th>
+                        <th class="text-end">Stan</th>
+                        <th>Widoczność</th>
+                        <th></th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (var product in _products.Items)
+                    {
+                        <tr class="@(product.IsActive ? null : "text-muted")">
+                            <td><a class="fw-semibold text-decoration-none" href="admin/products/@product.Id">@product.Name</a></td>
+                            @if (CategoryId is null)
+                            {
+                                <td><a class="text-decoration-none" href="admin/categories/@product.CategoryId/products">@product.CategoryName</a></td>
+                            }
+                            <td class="text-end text-nowrap">
+                                @if (product.EffectivePrice < product.Price)
+                                {
+                                    <span class="text-muted text-decoration-line-through small me-1">@Format.Price(product.Price)</span>
+                                    <span class="fw-semibold text-danger">@Format.Price(product.EffectivePrice)</span>
+                                    <span class="badge text-bg-danger ms-1">-@product.PromotionDiscountPercent%</span>
+                                }
+                                else
+                                {
+                                    @Format.Price(product.Price)
+                                    @if (product.PromotionType == PromotionType.PromoCode && product.PromotionDiscountPercent is > 0)
+                                    {
+                                        <div><span class="badge text-bg-info">Kod: @product.PromotionCode (-@product.PromotionDiscountPercent%)</span></div>
+                                    }
+                                    else if (product.PromotionType == PromotionType.TimeLimited && product.PromotionDiscountPercent is > 0)
+                                    {
+                                        <div><span class="badge text-bg-secondary">Promocja -@product.PromotionDiscountPercent% (poza terminem)</span></div>
+                                    }
+                                }
+                            </td>
+                            <td class="text-end">
+                                @if (product.Stock == 0)
+                                {
+                                    <span class="badge text-bg-danger">brak</span>
+                                }
+                                else if (product.Stock <= 15)
+                                {
+                                    <span class="badge text-bg-warning">@product.Stock</span>
+                                }
+                                else
+                                {
+                                    @product.Stock
+                                }
+                            </td>
+                            <td>
+                                @if (product.IsActive)
+                                {
+                                    <span class="badge text-bg-success">aktywny</span>
+                                }
+                                else
+                                {
+                                    <span class="badge text-bg-secondary">ukryty</span>
+                                }
+                            </td>
+                            <td class="text-end text-nowrap">
+                                <a class="btn btn-sm btn-outline-secondary" href="admin/products/@product.Id">Edytuj</a>
+                                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="() => DeleteAsync(product)">Usuń</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     </div>
 
-    <div class="d-flex justify-content-between align-items-center">
-        <span class="text-muted small">Znaleziono: @_products.TotalCount</span>
-        <Pager Page="_products.Page" TotalPages="_products.TotalPages" PageChanged="LoadPageAsync" />
-    </div>
+    <Pager Page="_products.Page"
+           TotalPages="_products.TotalPages"
+           TotalCount="_products.TotalCount"
+           PageSize="_pageSize"
+           PageChanged="LoadPageAsync"
+           PageSizeChanged="ChangePageSizeAsync" />
 }
 
+<ConfirmDialog @ref="_dialog" />
+
 @code {
-    private const int PageSize = 20;
+    private const int DefaultPageSize = 10;
+
+    private ConfirmDialog? _dialog;
 
     private IReadOnlyList<CategoryDto> _categories = [];
     private PagedResponse<ProductListItemDto>? _products;
     private ApiError? _error;
     private bool _busy;
+    private bool _initialized;
+    private string? _loadedStorageKey;
+    private Guid? _lastQueryCategoryFilter;
+
     private string? _search;
+    private Guid? _categoryFilter;
     private ProductSort _sort = ProductSort.Newest;
+    private string _activeFilter = "all";
+    private StockFilter _stockFilter = StockFilter.All;
+    private string _promoFilter = "all";
     private int _page = 1;
+    private int _pageSize = DefaultPageSize;
+
+    [Parameter]
+    public Guid? CategoryId { get; set; }
 
     /// <summary>Filtr kategorii można przekazać w adresie, np. z listy kategorii.</summary>
     [SupplyParameterFromQuery(Name = "categoryId")]
     public Guid? CategoryFilter { get; set; }
+
+    private string StorageKey => CategoryId is { } cid ? $"category-products.{cid:N}" : "products";
+    private Guid? EffectiveCategoryId => CategoryId ?? _categoryFilter;
+    private CategoryDto? CurrentCategory => EffectiveCategoryId is { } id ? _categories.FirstOrDefault(c => c.Id == id) : null;
+    private string PageTitleText => CategoryId is not null ? (CurrentCategory?.Name ?? "Produkty") : "Produkty";
+    private string AddProductHref => EffectiveCategoryId is { } cid ? $"admin/products/new?categoryId={cid}" : "admin/products/new";
 
     protected override async Task OnInitializedAsync()
     {
@@ -127,27 +246,116 @@ else
             _categories = categories.Value;
         }
 
+        _initialized = true;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_initialized)
+        {
+            return;
+        }
+
+        var keyChanged = StorageKey != _loadedStorageKey;
+        var queryChanged = CategoryId is null && CategoryFilter != _lastQueryCategoryFilter;
+        if (!keyChanged && !queryChanged && _products is not null)
+        {
+            return;
+        }
+
+        if (keyChanged)
+        {
+            _loadedStorageKey = StorageKey;
+            var saved = await FilterState.LoadAsync<ProductListState>(StorageKey);
+            ApplyState(saved ?? ProductListState.Default);
+        }
+
+        if (queryChanged)
+        {
+            _lastQueryCategoryFilter = CategoryFilter;
+            if (CategoryFilter is not null)
+            {
+                _categoryFilter = CategoryFilter;
+                _page = 1;
+                await SaveStateAsync();
+            }
+        }
+
+        await LoadAsync();
+        if (_products is not null && _products.TotalPages > 0 && _page > _products.TotalPages)
+        {
+            _page = _products.TotalPages;
+            await SaveStateAsync();
+            await LoadAsync();
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        _page = 1;
+        await SaveStateAsync();
         await LoadAsync();
     }
 
-    private Task SearchAsync() => LoadPageAsync(1);
-
-    private Task LoadPageAsync(int page)
+    private async Task LoadPageAsync(int page)
     {
         _page = page;
-        return LoadAsync();
+        await SaveStateAsync();
+        await LoadAsync();
+    }
+
+    private async Task ChangePageSizeAsync(int pageSize)
+    {
+        _pageSize = pageSize;
+        _page = 1;
+        await SaveStateAsync();
+        await LoadAsync();
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        ApplyState(ProductListState.Default);
+        await FilterState.ClearAsync(StorageKey);
+        await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
-        var result = await Api.SearchProductsAsync(new ProductQuery(CategoryFilter, _search, _sort, _page, PageSize));
+        bool? isActive = _activeFilter switch
+        {
+            "active" => true,
+            "hidden" => false,
+            _ => null
+        };
+        bool? hasPromotion = _promoFilter switch
+        {
+            "promo" => true,
+            "regular" => false,
+            _ => null
+        };
+
+        var result = await Api.SearchProductsAsync(new ProductQuery(
+            EffectiveCategoryId,
+            _search,
+            _sort,
+            _page,
+            _pageSize,
+            isActive,
+            _stockFilter,
+            hasPromotion));
+
         _error = result.Error;
         _products = result.IsSuccess ? result.Value : null;
     }
 
     private async Task DeleteAsync(ProductListItemDto product)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", $"Usunąć produkt „{product.Name}”?"))
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Usunąć produkt?",
+                $"Czy na pewno chcesz usunąć produkt „{product.Name}”?",
+                confirmText: "Usuń produkt",
+                tone: DialogTone.Danger,
+                details: $"Kategoria: {product.CategoryName}, cena: {Format.Price(product.EffectivePrice)}. Tej operacji nie można cofnąć."))
         {
             return;
         }
@@ -157,11 +365,45 @@ else
         if (result.IsSuccess)
         {
             await LoadAsync();
+            if (_products is not null && _products.TotalPages > 0 && _page > _products.TotalPages)
+            {
+                _page = _products.TotalPages;
+                await SaveStateAsync();
+                await LoadAsync();
+            }
         }
         else
         {
             _error = result.Error;
         }
         _busy = false;
+    }
+
+    private void ApplyState(ProductListState state)
+    {
+        _search = state.Search;
+        _categoryFilter = state.CategoryFilter;
+        _sort = state.Sort;
+        _activeFilter = state.ActiveFilter;
+        _stockFilter = state.Stock;
+        _promoFilter = state.PromoFilter;
+        _page = Math.Max(1, state.Page);
+        _pageSize = state.PageSize is 5 or 10 or 20 or 50 ? state.PageSize : DefaultPageSize;
+    }
+
+    private Task SaveStateAsync() => FilterState.SaveAsync(StorageKey,
+        new ProductListState(_search, _categoryFilter, _sort, _activeFilter, _stockFilter, _promoFilter, _page, _pageSize));
+
+    private sealed record ProductListState(
+        string? Search,
+        Guid? CategoryFilter,
+        ProductSort Sort,
+        string ActiveFilter,
+        StockFilter Stock,
+        string PromoFilter,
+        int Page,
+        int PageSize)
+    {
+        public static readonly ProductListState Default = new(null, null, ProductSort.Newest, "all", StockFilter.All, "all", 1, DefaultPageSize);
     }
 }

@@ -46,10 +46,3 @@ public sealed class OutboxOptions
     [Range(1, 100)]
     public int MaxAttempts { get; set; } = 10;
 }
-
-public sealed class MessagingOptions
-{
-    public const string SectionName = "Messaging";
-
-    public bool Enabled { get; set; } = true;
-}

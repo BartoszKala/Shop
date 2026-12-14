@@ -29,6 +29,9 @@ public class Order : AggregateRoot
     public const int MaxQuantityPerLine = 99;
     public const int EmailMaxLength = 256;
     public const int IdempotencyKeyMaxLength = 64;
+    public const int AdminDiscountReasonMaxLength = 200;
+    public const int AppliedPromoCodesMaxLength = 250;
+    public const int MaxPromoCodesPerOrder = 5;
 
     private static readonly Dictionary<OrderStatus, OrderStatus[]> AllowedTransitions = new()
     {
@@ -53,6 +56,11 @@ public class Order : AggregateRoot
     public string CustomerEmail { get; private set; } = string.Empty;
     public ShippingAddress ShippingAddress { get; private set; } = null!;
     public OrderStatus Status { get; private set; }
+    public string? AppliedPromoCode { get; private set; }
+    public Money Subtotal { get; private set; }
+    public Money PromoDiscount { get; private set; }
+    public Money AdminDiscount { get; private set; }
+    public string? AdminDiscountReason { get; private set; }
     public Money Total { get; private set; }
 
     /// <summary>Klucz z nagłówka <c>Idempotency-Key</c> – ponowne wysłanie tego samego zamówienia nie tworzy drugiego.</summary>
@@ -60,6 +68,7 @@ public class Order : AggregateRoot
 
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+    public uint Version { get; private set; }
 
     public IReadOnlyList<OrderItem> Items => _items;
 
@@ -70,7 +79,12 @@ public class Order : AggregateRoot
         ShippingAddress address,
         IReadOnlyList<OrderLine> lines,
         string? idempotencyKey,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? promoCode = null,
+        Money? adminDiscount = null,
+        string? adminDiscountReason = null,
+        IReadOnlyList<string>? promoCodes = null,
+        IReadOnlyList<DiscountCode>? discountCodes = null)
     {
         if (lines.Count == 0)
         {
@@ -93,19 +107,42 @@ public class Order : AggregateRoot
             return Error.Validation("Idempotency-Key", $"Klucz idempotencji musi mieć od 1 do {IdempotencyKeyMaxLength} znaków.");
         }
 
-        var order = new Order
+        var normalizedCodes = NormalizeCodes(promoCode, promoCodes);
+        if (normalizedCodes.Count > MaxPromoCodesPerOrder)
         {
-            Id = OrderId.New(),
-            UserId = userId,
-            CustomerEmail = customerEmail.Trim(),
-            ShippingAddress = address,
-            Status = OrderStatus.New,
-            IdempotencyKey = idempotencyKey,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
+            return Error.Validation("PromoCode", $"Jedno zamówienie może wykorzystać najwyżej {MaxPromoCodesPerOrder} kodów promocyjnych.");
+        }
 
-        // Najpierw sprawdzamy wszystkie pozycje, żeby nieudane zamówienie nie zmieniło stanów magazynowych
+        var matchedVouchers = new List<DiscountCode>();
+        foreach (var code in normalizedCodes)
+        {
+            if (code.Length > DiscountCode.CodeMaxLength)
+            {
+                return Error.Validation("PromoCode", $"Kod promocyjny może mieć najwyżej {DiscountCode.CodeMaxLength} znaków.");
+            }
+
+            var voucher = discountCodes?.FirstOrDefault(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase));
+            var matchesProduct = lines.Any(l => l.Product.MatchesPromoCode(code, now));
+
+            if (voucher is null && !matchesProduct)
+            {
+                return Error.Validation("PromoCode",
+                    $"Kod promocyjny „{code}” jest nieprawidłowy, nieaktywny lub nie dotyczy wybranych produktów.");
+            }
+
+            if (voucher is not null)
+            {
+                var check = voucher.CanRedeem(customerEmail, now);
+                if (!check.IsSuccess)
+                {
+                    return check.Error;
+                }
+
+                matchedVouchers.Add(voucher);
+            }
+        }
+
+        // Najpierw sprawdzamy wszystkie pozycje i rabaty, żeby nieudane zamówienie nie zmieniło stanów magazynowych
         foreach (var (product, quantity) in lines)
         {
             if (quantity is < 1 or > MaxQuantityPerLine)
@@ -123,15 +160,148 @@ public class Order : AggregateRoot
             }
         }
 
+        var linePrices = new Dictionary<ProductId, Money>(lines.Count);
+        foreach (var (product, _) in lines)
+        {
+            if (product.IsTimeLimitedPromotionActive(now))
+            {
+                linePrices[product.Id] = product.GetEffectivePrice(now);
+            }
+            else
+            {
+                var matchedProductCode = normalizedCodes.FirstOrDefault(c => product.MatchesPromoCode(c, now));
+                linePrices[product.Id] = product.GetEffectivePrice(now, matchedProductCode);
+            }
+        }
+
+        var subtotal = lines.Select(l => linePrices[l.Product.Id] * l.Quantity).Sum();
+        var promoDiscount = Money.Zero;
+        foreach (var voucher in matchedVouchers)
+        {
+            var remaining = subtotal - promoDiscount;
+            promoDiscount += voucher.CalculateDiscount(remaining);
+        }
+
+        var afterPromo = subtotal - promoDiscount;
+        var discount = adminDiscount ?? Money.Zero;
+        if (discount > afterPromo)
+        {
+            return Error.Validation(nameof(AdminDiscount),
+                $"Rabat nie może przekroczyć kwoty po kodach rabatowych ({afterPromo}).");
+        }
+
+        var normalizedReason = discount == Money.Zero || string.IsNullOrWhiteSpace(adminDiscountReason)
+            ? null
+            : adminDiscountReason.Trim();
+        if (normalizedReason is { Length: > AdminDiscountReasonMaxLength })
+        {
+            return Error.Validation(nameof(AdminDiscountReason),
+                $"Powód rabatu może mieć najwyżej {AdminDiscountReasonMaxLength} znaków.");
+        }
+
+        var appliedCodesText = normalizedCodes.Count > 0 ? string.Join(", ", normalizedCodes) : null;
+        if (appliedCodesText is { Length: > AppliedPromoCodesMaxLength })
+        {
+            return Error.Validation("PromoCode", "Łączna długość kodów promocyjnych jest zbyt duża.");
+        }
+
+        var order = new Order
+        {
+            Id = OrderId.New(),
+            UserId = userId,
+            CustomerEmail = customerEmail.Trim(),
+            ShippingAddress = address,
+            Status = OrderStatus.New,
+            AppliedPromoCode = appliedCodesText,
+            Subtotal = subtotal,
+            PromoDiscount = promoDiscount,
+            AdminDiscount = discount,
+            AdminDiscountReason = normalizedReason,
+            Total = afterPromo - discount,
+            IdempotencyKey = idempotencyKey,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+
         foreach (var (product, quantity) in lines)
         {
             product.RemoveFromStock(quantity, now);
-            order._items.Add(OrderItem.Create(order.Id, product, quantity));
+            order._items.Add(OrderItem.Create(order.Id, product, linePrices[product.Id], quantity));
         }
 
-        order.Total = order._items.Select(i => i.LineTotal).Sum();
+        foreach (var voucher in matchedVouchers)
+        {
+            var redeemed = voucher.Redeem(customerEmail, now);
+            if (!redeemed.IsSuccess)
+            {
+                return redeemed.Error;
+            }
+        }
+
         order.Raise(new OrderPlaced(order.Id, order.UserId, order.CustomerEmail, order.Total, order._items.Sum(i => i.Quantity), now));
         return order;
+    }
+
+    public static IReadOnlyList<string> NormalizeCodes(string? singleCode, IReadOnlyList<string>? codes)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddTokens(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return;
+            }
+
+            foreach (var part in raw.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var upper = part.ToUpperInvariant();
+                if (seen.Add(upper))
+                {
+                    result.Add(upper);
+                }
+            }
+        }
+
+        AddTokens(singleCode);
+        if (codes is not null)
+        {
+            foreach (var code in codes)
+            {
+                AddTokens(code);
+            }
+        }
+
+        return result;
+    }
+
+    public Result ApplyAdminDiscount(Money discount, string? reason, DateTimeOffset now)
+    {
+        if (Status != OrderStatus.New)
+        {
+            return Error.Conflict("order.discount_not_allowed", "Rabat uznaniowy można zmienić tylko dla zamówienia w statusie Nowe.");
+        }
+
+        var afterPromo = Subtotal - PromoDiscount;
+        if (discount > afterPromo)
+        {
+            return Error.Validation(nameof(AdminDiscount),
+                $"Rabat nie może przekroczyć kwoty po kodach rabatowych ({afterPromo}).");
+        }
+
+        var normalizedReason = discount == Money.Zero || string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (normalizedReason is { Length: > AdminDiscountReasonMaxLength })
+        {
+            return Error.Validation(nameof(AdminDiscountReason),
+                $"Powód rabatu może mieć najwyżej {AdminDiscountReasonMaxLength} znaków.");
+        }
+
+        AdminDiscount = discount;
+        AdminDiscountReason = normalizedReason;
+        Total = afterPromo - discount;
+        UpdatedAt = now;
+        return Result.Success();
     }
 
     /// <summary>Czy zamówienie z tym samym kluczem idempotencji ma te same pozycje (inaczej klucz użyto ponownie do innego koszyka).</summary>
@@ -190,13 +360,13 @@ public class OrderItem
 
     public Money LineTotal => UnitPrice * Quantity;
 
-    internal static OrderItem Create(OrderId orderId, Product product, int quantity) => new()
+    internal static OrderItem Create(OrderId orderId, Product product, Money unitPrice, int quantity) => new()
     {
         Id = OrderItemId.New(),
         OrderId = orderId,
         ProductId = product.Id,
         ProductName = product.Name,
-        UnitPrice = product.Price,
+        UnitPrice = unitPrice,
         Quantity = quantity
     };
 }

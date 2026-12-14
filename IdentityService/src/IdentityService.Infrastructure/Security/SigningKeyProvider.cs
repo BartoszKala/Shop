@@ -59,6 +59,10 @@ public sealed class SigningKeyProvider
             current = RSA.Create(2048);
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(currentPath)!);
             File.WriteAllText(currentPath, current.ExportPkcs8PrivateKeyPem());
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(currentPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
         }
         else
         {

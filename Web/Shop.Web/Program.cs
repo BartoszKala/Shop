@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Shop.Web.Api;
 using Shop.Web.Auth;
 using Shop.Web.Components;
+using Shop.Web.Components.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -41,7 +42,9 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TokenStore>();
 builder.Services.AddScoped<AccessTokenProvider>();
+builder.Services.AddScoped<AdminFilterStateStore>();
 builder.Services.AddHttpClient<IdentityApiClient>(client => client.BaseAddress = new Uri("https+http://identity-api"));
+builder.Services.AddHttpClient<AccountApiClient>(client => client.BaseAddress = new Uri("https+http://identity-api"));
 builder.Services.AddHttpClient<ShopApiClient>(client => client.BaseAddress = new Uri("https+http://shop-api"));
 
 // Za reverse proxy RemoteIpAddress to adres proxy – a to IP klienta przekazujemy do IdentityService (limity, dziennik zdarzeń)
@@ -57,6 +60,13 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 var app = builder.Build();
 
 app.UseForwardedHeaders();
+app.Use(async (ctx, next) =>
+{
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    ctx.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    ctx.Response.Headers["X-Frame-Options"] = "DENY";
+    await next();
+});
 
 if (!app.Environment.IsDevelopment())
 {

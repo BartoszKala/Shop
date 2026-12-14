@@ -2,8 +2,9 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 using ShopService.Contracts;
+using ShopService.Infrastructure.Outbox;
 
-namespace ShopService.Infrastructure.Outbox;
+namespace ShopService.Infrastructure.Messaging;
 
 public interface IIntegrationEventSender
 {

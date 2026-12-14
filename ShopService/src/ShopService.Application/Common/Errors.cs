@@ -28,3 +28,9 @@ public static class OrderErrors
     public static readonly Error ProductUnavailable = Error.Conflict("order.product_unavailable", "Co najmniej jeden produkt z koszyka nie jest już dostępny.");
     public static readonly Error IdempotencyKeyReused = Error.Conflict("order.idempotency_key_reused", "Ten klucz idempotencji użyto już dla innego zamówienia.");
 }
+
+public static class DiscountCodeErrors
+{
+    public static readonly Error NotFound = Error.NotFound("discount_code.not_found", "Kod rabatowy nie istnieje.");
+    public static readonly Error CodeTaken = Error.Conflict("discount_code.code_taken", "Taki kod rabatowy już istnieje.");
+}

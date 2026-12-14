@@ -1,4 +1,5 @@
 using ShopService.Domain;
+using ShopService.Domain.Entities;
 
 namespace ShopService.Infrastructure.Persistence;
 
@@ -48,6 +49,11 @@ internal static class SeedData
         Stock = stock,
         ImageUrl = (string?)null,
         IsActive = true,
+        PromotionType = PromotionType.None,
+        PromotionDiscountPercent = (int?)null,
+        PromotionCode = (string?)null,
+        PromotionStartsAt = (DateTimeOffset?)null,
+        PromotionEndsAt = (DateTimeOffset?)null,
         CreatedAt = SeededAt,
         UpdatedAt = SeededAt
     };

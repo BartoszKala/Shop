@@ -1,0 +1,405 @@
+@page "/admin/orders/new"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>Nowe zamówienie</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="admin/orders">Zamówienia</a></li>
+        <li class="breadcrumb-item active" aria-current="page">Nowe zamówienie</li>
+    </ol>
+</nav>
+
+<h1>Nowe zamówienie</h1>
+
+<ApiErrorAlert Error="_error" />
+
+@if (!_loaded)
+{
+    @if (_error is null)
+    {
+        <p><em>Wczytywanie…</em></p>
+    }
+}
+else if (_products.Count == 0)
+{
+    <p class="text-muted">Brak aktywnych produktów na stanie. Najpierw dodaj produkt lub zwiększ jego stan magazynowy.</p>
+    <a class="btn btn-outline-secondary" href="admin/orders">Wróć do zamówień</a>
+}
+else
+{
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="col-lg-9">
+        <DataAnnotationsValidator />
+        <ServerValidation @ref="_serverValidation" />
+
+        <div class="card p-4 mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h5 mb-0">Pozycje zamówienia</h2>
+                <button type="button" class="btn btn-sm btn-outline-primary"
+                        disabled="@(_form.Items.Count >= 50 || _saving)"
+                        @onclick="AddLine">
+                    + Dodaj pozycję
+                </button>
+            </div>
+
+            @if (_itemsError is not null)
+            {
+                <div class="alert alert-danger py-2" role="alert">@_itemsError</div>
+            }
+
+            @for (var i = 0; i < _form.Items.Count; i++)
+            {
+                var line = _form.Items[i];
+                <div class="row g-2 align-items-center mb-2">
+                    <div class="col-sm-7">
+                        <select class="form-select" aria-label="Produkt" @bind="line.ProductId" @bind:after="ResetIdempotencyKey">
+                            <option value="">— wybierz produkt —</option>
+                            @foreach (var product in _products)
+                            {
+                                var promoHint = product.PromotionType == PromotionType.PromoCode && product.PromotionDiscountPercent is > 0
+                                    ? $", kod {product.PromotionCode} -{product.PromotionDiscountPercent}%"
+                                    : product.EffectivePrice < product.Price && product.PromotionDiscountPercent is > 0
+                                        ? $", promocja -{product.PromotionDiscountPercent}%"
+                                        : "";
+                                <option value="@product.Id">@product.Name (@Format.Price(product.EffectivePrice), dostępnych: @product.Stock@promoHint)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-sm-3">
+                        <input type="number" class="form-control" aria-label="Ilość" min="1" max="99"
+                               @bind="line.Quantity" @bind:after="ResetIdempotencyKey" />
+                    </div>
+                    <div class="col-sm-2">
+                        <button type="button" class="btn btn-outline-danger w-100"
+                                disabled="@(_form.Items.Count <= 1 || _saving)"
+                                @onclick="() => RemoveLine(line)">
+                            Usuń
+                        </button>
+                    </div>
+                </div>
+            }
+
+            <div class="text-end mt-3 pt-2 border-top">
+                <div class="small text-muted">Suma pozycji: @Format.Price(EstimatedSubtotal)</div>
+                @if (EstimatedVoucherDiscount > 0)
+                {
+                    <div class="small text-info">Rabaty z kodów: −@Format.Price(EstimatedVoucherDiscount)</div>
+                }
+                @if (EstimatedAdminDiscount > 0)
+                {
+                    <div class="small text-success">Rabat uznaniowy admina: −@Format.Price(EstimatedAdminDiscount)</div>
+                }
+                <div class="fs-5 fw-bold">Razem do zapłaty (szacunkowo): @Format.Price(EstimatedTotal)</div>
+            </div>
+        </div>
+
+        <div class="card p-4 mb-3">
+            <h2 class="h5 mb-3">Kody rabatowe i rabat uznaniowy</h2>
+
+            <div class="mb-3">
+                <label for="promoCodeInput" class="form-label">Kody promocyjne i kupony (można dodać kilka, max 5)</label>
+                <div class="input-group">
+                    <input id="promoCodeInput" type="text" class="form-control text-uppercase font-monospace"
+                           @bind="_codeInput" @bind:event="oninput"
+                           placeholder="np. KOD20 lub VIP-XXXXXXXX" />
+                    <button type="button" class="btn btn-outline-primary" @onclick="AddPromoCodesFromInput" disabled="@_saving">
+                        Dodaj kod
+                    </button>
+                </div>
+                <div class="form-text">Możesz użyć zarówno kodu przypisanego do produktu, jak i jednorazowego lub wielokrotnego kodu rabatowego klienta.</div>
+
+                @if (_form.PromoCodes.Count > 0)
+                {
+                    <div class="d-flex flex-wrap gap-2 mt-2">
+                        @foreach (var promo in _form.PromoCodes)
+                        {
+                            <span class="promo-code-chip">
+                                <span>@promo</span>
+                                <button type="button" class="btn-close btn-close-sm" style="font-size: 0.65rem;"
+                                        aria-label="Usuń kod @promo" @onclick="() => RemovePromoCode(promo)"></button>
+                            </span>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="row">
+                <div class="col-sm-4 mb-3 mb-sm-0">
+                    <label for="adminDiscount" class="form-label">Rabat uznaniowy admina (zł)</label>
+                    <InputNumber id="adminDiscount" @bind-Value="_form.AdminDiscount" @bind:after="ResetIdempotencyKey"
+                                 class="form-control" step="0.01" min="0" />
+                    <ValidationMessage For="() => _form.AdminDiscount" />
+                </div>
+                <div class="col-sm-8">
+                    <label for="adminDiscountReason" class="form-label">Powód rabatu (opcjonalnie)</label>
+                    <InputText id="adminDiscountReason" @bind-Value="_form.AdminDiscountReason" @bind:after="ResetIdempotencyKey"
+                               class="form-control" placeholder="np. Stały klient" />
+                    <ValidationMessage For="() => _form.AdminDiscountReason" />
+                </div>
+            </div>
+        </div>
+
+        <div class="card p-4 mb-3">
+            <h2 class="h5 mb-3">Klient i adres dostawy</h2>
+
+            <div class="mb-3">
+                <label for="customerEmail" class="form-label">E-mail klienta (opcjonalnie – wymagany przy kodzie przypisanym do klienta)</label>
+                <InputText id="customerEmail" @bind-Value="_form.CustomerEmail" @bind:after="ResetIdempotencyKey"
+                           class="form-control" placeholder="np. user@shop.local (puste = Twój e-mail admina)" />
+                <ValidationMessage For="() => _form.CustomerEmail" />
+            </div>
+
+            <div class="mb-3">
+                <label for="recipient" class="form-label">Odbiorca (imię i nazwisko / firma)</label>
+                <InputText id="recipient" @bind-Value="_form.Recipient" class="form-control" />
+                <ValidationMessage For="() => _form.Recipient" />
+            </div>
+            <div class="mb-3">
+                <label for="street" class="form-label">Ulica i numer</label>
+                <InputText id="street" @bind-Value="_form.Street" class="form-control" />
+                <ValidationMessage For="() => _form.Street" />
+            </div>
+            <div class="row">
+                <div class="col-sm-4 mb-3">
+                    <label for="postalCode" class="form-label">Kod pocztowy</label>
+                    <InputText id="postalCode" @bind-Value="_form.PostalCode" class="form-control" placeholder="00-000" />
+                    <ValidationMessage For="() => _form.PostalCode" />
+                </div>
+                <div class="col-sm-8 mb-3">
+                    <label for="city" class="form-label">Miasto</label>
+                    <InputText id="city" @bind-Value="_form.City" class="form-control" />
+                    <ValidationMessage For="() => _form.City" />
+                </div>
+            </div>
+            <div class="mb-0">
+                <label for="phone" class="form-label">Telefon</label>
+                <InputText id="phone" @bind-Value="_form.Phone" class="form-control" placeholder="+48 500 100 200" />
+                <ValidationMessage For="() => _form.Phone" />
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@_saving">Utwórz zamówienie</button>
+        <a class="btn btn-link" href="admin/orders">Anuluj</a>
+    </EditForm>
+}
+
+@code {
+    private readonly CreateOrderForm _form = new();
+    private IReadOnlyList<ProductListItemDto> _products = [];
+    private IReadOnlyList<DiscountCodeDto> _discountCodes = [];
+    private bool _loaded;
+    private bool _saving;
+    private string? _codeInput;
+    private ApiError? _error;
+    private string? _itemsError;
+    private ServerValidation? _serverValidation;
+    private string _idempotencyKey = Guid.NewGuid().ToString("N");
+
+    private IReadOnlyList<string> PreviewCodes => _form.PromoCodes
+        .Concat(ParseTokens(_codeInput))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    private decimal EstimatedSubtotal => _form.Items
+        .Where(l => l.ProductId is not null && l.Quantity > 0)
+        .Sum(l =>
+        {
+            var product = _products.FirstOrDefault(p => p.Id == l.ProductId);
+            return product is null ? 0m : LineEffectivePrice(product) * l.Quantity;
+        });
+
+    private decimal EstimatedVoucherDiscount
+    {
+        get
+        {
+            var remaining = EstimatedSubtotal;
+            var totalDiscount = 0m;
+            var now = DateTimeOffset.UtcNow;
+            var email = _form.CustomerEmail?.Trim();
+
+            foreach (var code in PreviewCodes)
+            {
+                var voucher = _discountCodes.FirstOrDefault(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase));
+                if (voucher is null || !voucher.IsActive)
+                {
+                    continue;
+                }
+                if (voucher.MaxUses.HasValue && voucher.UsedCount >= voucher.MaxUses.Value)
+                {
+                    continue;
+                }
+                if (voucher.StartsAt.HasValue && now < voucher.StartsAt.Value)
+                {
+                    continue;
+                }
+                if (voucher.EndsAt.HasValue && now > voucher.EndsAt.Value)
+                {
+                    continue;
+                }
+                if (!string.IsNullOrWhiteSpace(voucher.AssignedEmail)
+                    && !string.Equals(voucher.AssignedEmail, email, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var raw = voucher.DiscountType == DiscountValueType.Percentage
+                    ? decimal.Round(remaining * voucher.DiscountValue / 100m, 2, MidpointRounding.AwayFromZero)
+                    : voucher.DiscountValue;
+                var applied = Math.Min(remaining, Math.Max(0m, raw));
+                totalDiscount += applied;
+                remaining -= applied;
+            }
+
+            return totalDiscount;
+        }
+    }
+
+    private decimal EstimatedAdminDiscount => Math.Max(0m, _form.AdminDiscount ?? 0m);
+
+    private decimal EstimatedTotal => Math.Max(0m, EstimatedSubtotal - EstimatedVoucherDiscount - EstimatedAdminDiscount);
+
+    private decimal LineEffectivePrice(ProductListItemDto product)
+    {
+        if (product.EffectivePrice < product.Price)
+        {
+            return product.EffectivePrice;
+        }
+
+        if (product.PromotionType == PromotionType.PromoCode
+            && product.PromotionDiscountPercent is >= 1 and <= 99
+            && PreviewCodes.Any(c => string.Equals(product.PromotionCode, c, StringComparison.OrdinalIgnoreCase)))
+        {
+            var now = DateTimeOffset.UtcNow;
+            var inWindow = (!product.PromotionStartsAt.HasValue || now >= product.PromotionStartsAt.Value)
+                           && (!product.PromotionEndsAt.HasValue || now <= product.PromotionEndsAt.Value);
+            if (inWindow)
+            {
+                return Math.Max(0.01m, decimal.Round(product.Price * (100 - product.PromotionDiscountPercent.Value) / 100m, 2, MidpointRounding.AwayFromZero));
+            }
+        }
+
+        return product.Price;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var productsResult = await Api.SearchProductsAsync(new ProductQuery(null, null, ProductSort.Name, 1, 100));
+        if (!productsResult.IsSuccess)
+        {
+            _error = productsResult.Error;
+            return;
+        }
+
+        var codesResult = await Api.GetDiscountCodesAsync();
+        if (codesResult.IsSuccess)
+        {
+            _discountCodes = codesResult.Value;
+        }
+
+        _products = productsResult.Value.Items.Where(p => p.IsActive && p.Stock > 0).ToList();
+        _loaded = true;
+    }
+
+    private void AddLine()
+    {
+        if (_form.Items.Count < 50)
+        {
+            _form.Items.Add(new OrderLineForm());
+            ResetIdempotencyKey();
+        }
+    }
+
+    private void RemoveLine(OrderLineForm line)
+    {
+        if (_form.Items.Count > 1)
+        {
+            _form.Items.Remove(line);
+            ResetIdempotencyKey();
+        }
+    }
+
+    private void AddPromoCodesFromInput()
+    {
+        foreach (var token in ParseTokens(_codeInput))
+        {
+            if (_form.PromoCodes.Count < 5
+                && !_form.PromoCodes.Contains(token, StringComparer.OrdinalIgnoreCase))
+            {
+                _form.PromoCodes.Add(token);
+            }
+        }
+
+        _codeInput = null;
+        ResetIdempotencyKey();
+    }
+
+    private void RemovePromoCode(string code)
+    {
+        _form.PromoCodes.Remove(code);
+        ResetIdempotencyKey();
+    }
+
+    private static IEnumerable<string> ParseTokens(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return [];
+        }
+
+        return raw.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(t => t.ToUpperInvariant());
+    }
+
+    private void ResetIdempotencyKey()
+    {
+        _itemsError = null;
+        _idempotencyKey = Guid.NewGuid().ToString("N");
+    }
+
+    private async Task SaveAsync()
+    {
+        AddPromoCodesFromInput();
+
+        _itemsError = ValidateLines();
+        if (_itemsError is not null)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        var result = await Api.PlaceOrderAsync(_form, _idempotencyKey);
+        _saving = false;
+
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo($"admin/orders/{result.Value.Id}");
+            return;
+        }
+
+        _error = result.Error;
+        _serverValidation?.Display(result.Error);
+        if (result.Error.Status is StatusCodes.Status400BadRequest or StatusCodes.Status409Conflict)
+        {
+            _idempotencyKey = Guid.NewGuid().ToString("N");
+        }
+    }
+
+    private string? ValidateLines()
+    {
+        if (_form.Items.Any(i => i.ProductId is null))
+        {
+            return "Wybierz produkt dla każdej pozycji zamówienia.";
+        }
+        if (_form.Items.Any(i => i.Quantity is < 1 or > 99))
+        {
+            return "Ilość każdego produktu musi mieścić się w zakresie 1–99.";
+        }
+        if (_form.Items.Select(i => i.ProductId!.Value).Distinct().Count() != _form.Items.Count)
+        {
+            return "Ten sam produkt nie może występować na kilku pozycjach jednocześnie.";
+        }
+
+        return null;
+    }
+}
