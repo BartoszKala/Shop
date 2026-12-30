@@ -1,0 +1,35 @@
+@inject CatalogApiClient CatalogApi
+
+<nav class="store-catbar" aria-label="Kategorie produktów">
+    <div class="container-xl store-catbar-scroll d-flex align-items-center justify-content-lg-center overflow-x-auto">
+        <NavLink class="store-cat-link" href="produkty" Match="NavLinkMatch.All">Wszystko</NavLink>
+        <NavLink class="store-cat-link store-cat-promo" href="produkty?promo=true">Wyprzedaż</NavLink>
+
+        @if (_categories is not null)
+        {
+            @foreach (var category in _categories)
+            {
+                <NavLink class="store-cat-link" href="@($"kategoria/{category.Slug}")">
+                    <span>@category.Name</span>
+                    @if (category.ProductCount > 0)
+                    {
+                        <span class="store-cat-count">@category.ProductCount</span>
+                    }
+                </NavLink>
+            }
+        }
+    </div>
+</nav>
+
+@code {
+    private IReadOnlyList<CategoryDto>? _categories;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await CatalogApi.GetCategoriesAsync();
+        if (result.IsSuccess)
+        {
+            _categories = result.Value;
+        }
+    }
+}

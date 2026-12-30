@@ -82,6 +82,7 @@ public sealed record ProductResponse(
     DateTimeOffset? PromotionEndsAt,
     int Stock,
     string? ImageUrl,
+    IReadOnlyList<string> ImageUrls,
     bool IsActive,
     CategoryId CategoryId,
     string CategoryName,
@@ -106,8 +107,11 @@ public record ProductRequest
     [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true)]
     public decimal Price { get; init; }
 
-    [Url, MaxLength(Product.ImageUrlMaxLength)]
+    [RegularExpression(@"^(https?://\S+|/[a-zA-Z0-9._/\-]+)$", ErrorMessage = "Podaj adres obrazka (https://… lub /images/…).")]
+    [MaxLength(Product.ImageUrlMaxLength)]
     public string? ImageUrl { get; init; }
+
+    public IReadOnlyList<string>? ImageUrls { get; init; }
 
     public bool IsActive { get; init; } = true;
 

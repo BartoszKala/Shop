@@ -106,6 +106,8 @@ public sealed class ApiResult<T> : ApiResult
 
     public T Value => IsSuccess ? _value! : throw new InvalidOperationException("A failed result has no value.");
 
+    public static ApiResult<T> Success(T value) => new(value);
+
     public static implicit operator ApiResult<T>(T value) => new(value);
 
     public static implicit operator ApiResult<T>(ApiError error) => new(error);

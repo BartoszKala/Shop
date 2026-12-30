@@ -7,9 +7,18 @@ public sealed record OrderPlaced(
     OrderId OrderId,
     UserId UserId,
     string CustomerEmail,
+    ShippingAddress ShippingAddress,
+    IReadOnlyList<OrderPlaced.Line> Items,
+    Money Subtotal,
+    Money PromoDiscount,
+    Money AdminDiscount,
+    string? AppliedPromoCode,
     Money Total,
     int ItemCount,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent
+{
+    public sealed record Line(string ProductName, Money UnitPrice, int Quantity, Money LineTotal);
+}
 
 public sealed record OrderStatusChanged(
     OrderId OrderId,
@@ -17,6 +26,7 @@ public sealed record OrderStatusChanged(
     string CustomerEmail,
     OrderStatus PreviousStatus,
     OrderStatus NewStatus,
+    Money Total,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 /// <summary>Zgłaszane razem z <see cref="OrderStatusChanged"/> – niesie pozycje, które trzeba zwrócić do magazynu.</summary>

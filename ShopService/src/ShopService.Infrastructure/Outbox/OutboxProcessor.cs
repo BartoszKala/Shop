@@ -1,15 +1,17 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ShopService.Infrastructure.Email;
 using ShopService.Infrastructure.Messaging;
 using ShopService.Infrastructure.Persistence;
 
 namespace ShopService.Infrastructure.Outbox;
 
 /// <summary>
-/// Wysyła zdarzenia z outboxu do RabbitMQ z ponawianiem (backoff do 1 h). Kilka instancji serwisu może działać
+/// Wysyła e-maile (SMTP) i zdarzenia (RabbitMQ) z outboxu z ponawianiem (backoff do 1 h). Kilka instancji serwisu może działać
 /// równolegle – każda blokuje swoje wiadomości (<c>FOR UPDATE SKIP LOCKED</c>).
 /// </summary>
 internal sealed class OutboxProcessor(
@@ -41,7 +43,6 @@ internal sealed class OutboxProcessor(
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ShopDbContext>();
-        var sender = scope.ServiceProvider.GetRequiredService<IIntegrationEventSender>();
         var settings = options.Value;
 
         var strategy = db.Database.CreateExecutionStrategy();
@@ -63,7 +64,7 @@ internal sealed class OutboxProcessor(
 
             foreach (var message in messages)
             {
-                await DeliverAsync(sender, message, settings, ct);
+                await DeliverAsync(scope.ServiceProvider, message, settings, ct);
             }
 
             await db.SaveChangesAsync(ct);
@@ -72,13 +73,29 @@ internal sealed class OutboxProcessor(
         });
     }
 
-    private async Task DeliverAsync(IIntegrationEventSender sender, OutboxMessage message, OutboxOptions settings, CancellationToken ct)
+    private async Task DeliverAsync(IServiceProvider services, OutboxMessage message, OutboxOptions settings, CancellationToken ct)
     {
         try
         {
-            await sender.SendAsync(message, ct);
+            switch (message.Type)
+            {
+                case OutboxMessage.EmailType:
+                    var email = JsonSerializer.Deserialize<EmailMessage>(message.Payload, JsonSerializerOptions.Web)!;
+                    await services.GetRequiredService<IEmailDelivery>().DeliverAsync(email, ct);
+                    break;
+                case OutboxMessage.IntegrationEventType:
+                    await services.GetRequiredService<IIntegrationEventSender>().SendAsync(message, ct);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unknown outbox message type '{message.Type}'.");
+            }
+
             message.ProcessedAt = timeProvider.GetUtcNow();
             message.LastError = null;
+            if (message.Type == OutboxMessage.EmailType)
+            {
+                message.Payload = "{}";
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -89,13 +106,13 @@ internal sealed class OutboxProcessor(
 
             if (message.Attempts >= settings.MaxAttempts)
             {
-                logger.LogError(ex, "Outbox message {MessageId} ({Name}) failed permanently after {Attempts} attempts",
-                    message.Id, message.Name, message.Attempts);
+                logger.LogError(ex, "Outbox message {MessageId} ({Type} {Name}) failed permanently after {Attempts} attempts",
+                    message.Id, message.Type, message.Name, message.Attempts);
             }
             else
             {
-                logger.LogWarning(ex, "Outbox message {MessageId} ({Name}) failed, retrying in {Delay}",
-                    message.Id, message.Name, delay);
+                logger.LogWarning(ex, "Outbox message {MessageId} ({Type} {Name}) failed, retrying in {Delay}",
+                    message.Id, message.Type, message.Name, delay);
             }
         }
     }

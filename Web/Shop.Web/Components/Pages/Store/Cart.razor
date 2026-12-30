@@ -1,0 +1,540 @@
+@page "/koszyk"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject CartService CartState
+@inject CatalogApiClient CatalogApi
+@inject CustomerOrdersApiClient OrdersApi
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Koszyk – Sklep</PageTitle>
+
+<Breadcrumbs Items="_breadcrumbs" />
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="mb-0">Twój koszyk</h1>
+        <div class="text-muted small">Ceny i dostępność produktów są weryfikowane na bieżąco w sklepie</div>
+    </div>
+    @if (_lines.Count > 0)
+    {
+        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="ClearCartAsync">
+            Wyczyść koszyk
+        </button>
+    }
+</div>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_loading)
+{
+    <div class="card p-4 placeholder-glow">
+        <span class="placeholder col-6 mb-3"></span>
+        <span class="placeholder col-10 mb-2"></span>
+        <span class="placeholder col-8"></span>
+    </div>
+}
+else if (_lines.Count == 0)
+{
+    <div class="card p-5 text-center">
+        <h2 class="h4 mb-2">Koszyk jest pusty</h2>
+        <p class="text-muted mb-4">Dodaj produkty z katalogu, aby rozpocząć składanie zamówienia.</p>
+        <div>
+            <a class="btn btn-primary" href="produkty">Przeglądaj produkty</a>
+        </div>
+    </div>
+}
+else
+{
+    @if (HasUnavailableLines)
+    {
+        <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span>Co najmniej jeden produkt z koszyka jest wycofany lub niedostępny.</span>
+            <button type="button" class="btn btn-sm btn-outline-dark" disabled="@_busy" @onclick="RemoveUnavailableAsync">
+                Usuń niedostępne
+            </button>
+        </div>
+    }
+
+    @if (HasStockIssues)
+    {
+        <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span>Niektóre produkty mają mniejszą dostępność w magazynie niż wybrana ilość w koszyku.</span>
+            <button type="button" class="btn btn-sm btn-outline-dark" disabled="@_busy" @onclick="AdjustAllToStockAsync">
+                Dopasuj do dostępnej ilości
+            </button>
+        </div>
+    }
+
+    <div class="row g-4 align-items-start">
+        <div class="col-lg-8">
+            <div class="card overflow-hidden">
+                <div class="list-group list-group-flush">
+                    @foreach (var line in _lines)
+                    {
+                        var isUnavailable = line.Product is null;
+                        var isOutOfStock = line.Product is { Stock: <= 0 };
+                        var exceedsStock = line.Product is { Stock: > 0 } p && line.Quantity > p.Stock;
+                        var maxAllowed = line.Product is { Stock: > 0 } prod
+                            ? Math.Min(CartService.MaxQuantityPerLine, prod.Stock)
+                            : CartService.MaxQuantityPerLine;
+
+                        <div class="list-group-item p-3 @(isUnavailable || isOutOfStock ? "bg-body-tertiary" : null)">
+                            <div class="row g-3 align-items-center">
+                                <div class="col-auto">
+                                    <a href="@(line.Product is not null ? $"produkt/{line.ProductId}" : "#")" class="d-block">
+                                        <ProductImage ImageUrl="@line.Product?.ImageUrl"
+                                                      Alt="@(line.Product?.Name ?? "Produkt niedostępny")"
+                                                      CssClass="cart-item-img" />
+                                    </a>
+                                </div>
+
+                                <div class="col">
+                                    @if (line.Product is null)
+                                    {
+                                        <div class="fw-semibold text-danger">Produkt wycofany lub niedostępny</div>
+                                        <div class="small text-muted font-monospace">@line.ProductId</div>
+                                    }
+                                    else
+                                    {
+                                        <div class="small text-muted">@line.Product.CategoryName</div>
+                                        <a href="@($"produkt/{line.Product.Id}")" class="fw-semibold text-decoration-none text-reset">
+                                            @line.Product.Name
+                                        </a>
+                                        <div class="mt-1 d-flex flex-wrap align-items-center gap-2">
+                                            <PriceDisplay Price="@line.Product.Price"
+                                                          EffectivePrice="@line.Product.EffectivePrice"
+                                                          PromotionType="@line.Product.PromotionType"
+                                                          PromotionDiscountPercent="@line.Product.PromotionDiscountPercent"
+                                                          PromotionStartsAt="@line.Product.PromotionStartsAt"
+                                                          PromotionEndsAt="@line.Product.PromotionEndsAt"
+                                                          PriceClass="fs-6" />
+                                            <StockBadge Stock="@line.Product.Stock" />
+                                        </div>
+                                        @if (exceedsStock)
+                                        {
+                                            <div class="small text-danger mt-1">
+                                                Dostępne tylko @line.Product.Stock szt. (w koszyku: @line.Quantity szt.).
+                                            </div>
+                                        }
+                                    }
+                                </div>
+
+                                <div class="col-12 col-sm-auto d-flex align-items-center justify-content-between gap-3">
+                                    @if (!isUnavailable && !isOutOfStock)
+                                    {
+                                        <div class="input-group input-group-sm" style="width: 122px;">
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary"
+                                                    aria-label="Zmniejsz ilość"
+                                                    disabled="@(_busy || line.Quantity <= 1)"
+                                                    @onclick="() => UpdateQuantityAsync(line, line.Quantity - 1)">
+                                                &minus;
+                                            </button>
+                                            <input type="number"
+                                                   class="form-control text-center"
+                                                   aria-label="Ilość"
+                                                   min="1"
+                                                   max="@maxAllowed"
+                                                   value="@line.Quantity"
+                                                   disabled="@_busy"
+                                                   @onchange="e => OnQuantityInputAsync(line, e)" />
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary"
+                                                    aria-label="Zwiększ ilość"
+                                                    disabled="@(_busy || line.Quantity >= maxAllowed)"
+                                                    @onclick="() => UpdateQuantityAsync(line, line.Quantity + 1)">
+                                                +
+                                            </button>
+                                        </div>
+
+                                        <div class="text-end fw-semibold" style="min-width: 90px;">
+                                            @Format.Price(GetLineDisplayTotal(line))
+                                        </div>
+                                    }
+
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-danger"
+                                            aria-label="Usuń z koszyka"
+                                            disabled="@_busy"
+                                            @onclick="() => RemoveLineAsync(line.ProductId)">
+                                        Usuń
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card p-4 mb-3">
+                <h2 class="h5 mb-3">Kody rabatowe</h2>
+
+                <div class="input-group input-group-sm mb-2">
+                    <input type="text"
+                           class="form-control text-uppercase"
+                           placeholder="Wpisz kod (np. LATO20)"
+                           aria-label="Kod rabatowy"
+                           @bind="_newPromoCode"
+                           @bind:event="oninput"
+                           maxlength="50"
+                           disabled="@(_busy || _promoCodes.Count >= CartService.MaxPromoCodes)" />
+                    <button type="button"
+                            class="btn btn-outline-primary"
+                            disabled="@(_busy || string.IsNullOrWhiteSpace(_newPromoCode) || _promoCodes.Count >= CartService.MaxPromoCodes)"
+                            @onclick="AddPromoCodeAsync">
+                        Dodaj
+                    </button>
+                </div>
+
+                @if (_promoCodes.Count > 0)
+                {
+                    <div class="d-flex flex-wrap gap-2 mt-2">
+                        @foreach (var promoCode in _promoCodes)
+                        {
+                            <span class="promo-code-chip">
+                                @promoCode
+                                <button type="button"
+                                        class="trend-chip-remove"
+                                        aria-label="@($"Usuń kod {promoCode}")"
+                                        disabled="@_busy"
+                                        @onclick="() => RemovePromoCodeAsync(promoCode)">
+                                    &times;
+                                </button>
+                            </span>
+                        }
+                    </div>
+                }
+
+                @if (_previewError is not null)
+                {
+                    <div class="alert alert-warning py-2 small mt-3 mb-0">
+                        @_previewError.Message
+                    </div>
+                }
+                else if (!_isAuthenticated && _promoCodes.Count > 0)
+                {
+                    <div class="small text-muted mt-2">
+                        Kody rabatowe zostaną zweryfikowane po zalogowaniu w kroku zamówienia.
+                    </div>
+                }
+            </div>
+
+            <div class="store-summary-panel">
+                <div class="editorial-eyebrow mb-1">Koszyk</div>
+                <h2 class="editorial-heading h4 mb-3">Podsumowanie</h2>
+
+                <dl class="row mb-3 small">
+                    <dt class="col-7 text-muted fw-normal">Wartość produktów</dt>
+                    <dd class="col-5 text-end">@Format.Price(DisplaySubtotal)</dd>
+
+                    @if (_preview is { PromoDiscount: > 0 })
+                    {
+                        <dt class="col-7 text-success fw-normal">Rabat z kodów</dt>
+                        <dd class="col-5 text-end text-success">&minus;@Format.Price(_preview.PromoDiscount)</dd>
+                    }
+
+                    <dt class="col-7 pt-2 border-top fs-6">Razem do zapłaty</dt>
+                    <dd class="col-5 pt-2 border-top text-end fs-5 fw-bold">@Format.Price(DisplayTotal)</dd>
+                </dl>
+
+                @if (_isAuthenticated)
+                {
+                    @if (CanProceedToCheckout)
+                    {
+                        <a href="zamowienie" class="btn btn-primary btn-lg w-100">Przejdź do zamówienia</a>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-primary btn-lg w-100" disabled>
+                            Popraw pozycje, aby zamówić
+                        </button>
+                    }
+                }
+                else
+                {
+                    <p class="small text-muted mb-3">Aby złożyć zamówienie, zaloguj się na swoje konto lub załóż nowe.</p>
+                    <div class="d-grid gap-2">
+                        <a href="account/login?returnUrl=%2Fzamowienie" class="btn btn-primary btn-lg">
+                            Zaloguj się i zamów
+                        </a>
+                        <a href="account/register?returnUrl=%2Fzamowienie" class="btn btn-outline-primary">
+                            Załóż konto
+                        </a>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<ConfirmDialog @ref="_dialog" />
+
+@code {
+    private static readonly IReadOnlyList<Breadcrumbs.Crumb> _breadcrumbs =
+    [
+        new("Strona główna", "/"),
+        new("Koszyk")
+    ];
+
+    private ConfirmDialog? _dialog;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _isAuthenticated;
+    private ApiError? _error;
+    private ApiError? _previewError;
+    private OrderPreviewDto? _preview;
+    private List<CartLineVm> _lines = [];
+    private List<string> _promoCodes = [];
+    private string _newPromoCode = string.Empty;
+
+    private bool HasUnavailableLines => _lines.Any(l => l.Product is null);
+    private bool HasStockIssues => _lines.Any(l => l.Product is { } p && (p.Stock <= 0 || l.Quantity > p.Stock));
+    private bool CanProceedToCheckout => _lines.Count > 0 && !HasUnavailableLines && !HasStockIssues;
+
+    private decimal BaseSubtotal => _lines
+        .Where(l => l.Product is { Stock: > 0 })
+        .Sum(l => l.Product!.EffectivePrice * l.Quantity);
+
+    private decimal DisplaySubtotal => _preview?.Subtotal ?? BaseSubtotal;
+    private decimal DisplayTotal => _preview?.Total ?? BaseSubtotal;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthState.GetAuthenticationStateAsync();
+        _isAuthenticated = auth.User.Identity?.IsAuthenticated == true;
+        await LoadCartAsync();
+    }
+
+    private async Task LoadCartAsync()
+    {
+        _loading = true;
+        _error = null;
+        _previewError = null;
+        _preview = null;
+
+        var snapshot = await CartState.GetAsync();
+        _promoCodes = [.. snapshot.PromoCodes];
+
+        if (snapshot.Items.Count == 0)
+        {
+            _lines = [];
+            _loading = false;
+            return;
+        }
+
+        var tasks = snapshot.Items.Select(async item =>
+        {
+            var res = await CatalogApi.GetProductAsync(item.ProductId);
+            if (!res.IsSuccess && res.Error.Status != StatusCodes.Status404NotFound)
+            {
+                _error ??= res.Error;
+            }
+            return new CartLineVm(item.ProductId, item.Quantity, res.IsSuccess ? res.Value : null);
+        });
+
+        _lines = (await Task.WhenAll(tasks)).ToList();
+        await RefreshPreviewAsync();
+        _loading = false;
+    }
+
+    private async Task RefreshPreviewAsync()
+    {
+        _preview = null;
+        _previewError = null;
+
+        if (!_isAuthenticated || !CanProceedToCheckout)
+        {
+            return;
+        }
+
+        var items = _lines.Select(l => new CartOrderLine(l.ProductId, l.Quantity)).ToList();
+        var result = await OrdersApi.PreviewOrderAsync(items, _promoCodes);
+        if (result.IsSuccess)
+        {
+            _preview = result.Value;
+        }
+        else
+        {
+            _previewError = result.Error;
+        }
+    }
+
+    private decimal GetLineDisplayTotal(CartLineVm line)
+    {
+        if (_preview is not null)
+        {
+            var quoted = _preview.Items.FirstOrDefault(i => i.ProductId == line.ProductId);
+            if (quoted is not null) return quoted.LineTotal;
+        }
+
+        return (line.Product?.EffectivePrice ?? 0m) * line.Quantity;
+    }
+
+    private async Task OnQuantityInputAsync(CartLineVm line, ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var parsed))
+        {
+            await UpdateQuantityAsync(line, parsed);
+        }
+    }
+
+    private async Task UpdateQuantityAsync(CartLineVm line, int targetQuantity)
+    {
+        var max = line.Product is { Stock: > 0 } p
+            ? Math.Min(CartService.MaxQuantityPerLine, p.Stock)
+            : CartService.MaxQuantityPerLine;
+        var clamped = Math.Clamp(targetQuantity, 1, max);
+
+        _busy = true;
+        try
+        {
+            line.Quantity = clamped;
+            await CartState.SetQuantityAsync(line.ProductId, clamped);
+            await RefreshPreviewAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RemoveLineAsync(Guid productId)
+    {
+        _busy = true;
+        try
+        {
+            await CartState.RemoveAsync(productId);
+            _lines.RemoveAll(l => l.ProductId == productId);
+            await RefreshPreviewAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RemoveUnavailableAsync()
+    {
+        var ids = _lines.Where(l => l.Product is null).Select(l => l.ProductId).ToList();
+        if (ids.Count == 0) return;
+
+        _busy = true;
+        try
+        {
+            await CartState.RemoveManyAsync(ids);
+            _lines.RemoveAll(l => ids.Contains(l.ProductId));
+            await RefreshPreviewAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task AdjustAllToStockAsync()
+    {
+        _busy = true;
+        try
+        {
+            var toRemove = new List<Guid>();
+            foreach (var line in _lines)
+            {
+                if (line.Product is null) continue;
+                if (line.Product.Stock <= 0)
+                {
+                    toRemove.Add(line.ProductId);
+                }
+                else if (line.Quantity > line.Product.Stock)
+                {
+                    var clamped = Math.Min(CartService.MaxQuantityPerLine, line.Product.Stock);
+                    line.Quantity = clamped;
+                    await CartState.SetQuantityAsync(line.ProductId, clamped);
+                }
+            }
+
+            if (toRemove.Count > 0)
+            {
+                await CartState.RemoveManyAsync(toRemove);
+                _lines.RemoveAll(l => toRemove.Contains(l.ProductId));
+            }
+
+            await RefreshPreviewAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task AddPromoCodeAsync()
+    {
+        var code = _newPromoCode.Trim().ToUpperInvariant();
+        if (code.Length == 0 || _promoCodes.Contains(code, StringComparer.OrdinalIgnoreCase))
+        {
+            _newPromoCode = string.Empty;
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _promoCodes.Add(code);
+            _newPromoCode = string.Empty;
+            await CartState.SetPromoCodesAsync(_promoCodes);
+            await RefreshPreviewAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RemovePromoCodeAsync(string code)
+    {
+        _busy = true;
+        try
+        {
+            _promoCodes.RemoveAll(c => string.Equals(c, code, StringComparison.OrdinalIgnoreCase));
+            await CartState.SetPromoCodesAsync(_promoCodes);
+            await RefreshPreviewAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ClearCartAsync()
+    {
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Wyczyścić koszyk?",
+                "Wszystkie produkty i kody rabatowe zostaną usunięte z koszyka.",
+                confirmText: "Wyczyść koszyk",
+                tone: DialogTone.Warning))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await CartState.ClearAsync();
+            _lines.Clear();
+            _promoCodes.Clear();
+            _preview = null;
+            _previewError = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed class CartLineVm(Guid productId, int quantity, ProductDto? product)
+    {
+        public Guid ProductId { get; } = productId;
+        public int Quantity { get; set; } = quantity;
+        public ProductDto? Product { get; } = product;
+    }
+}

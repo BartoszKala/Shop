@@ -221,6 +221,34 @@ public sealed class ProductTests
         var badCode = product.SetPromotion(PromotionType.PromoCode, 20, "AB", null, null, Now);
         Assert.True(badCode.Error!.Details!.ContainsKey(nameof(Product.PromotionCode)));
     }
+
+    [Fact]
+    public void UpdateDetails_normalizes_deduplicates_and_syncs_primary_image()
+    {
+        var product = Product.Create(
+            CategoryId.New(), "Bidon", null, Money.From(100m), 5, "/images/a.jpg", true, Now,
+            [" /images/first.jpg ", "/images/second.jpg", "/images/first.jpg", ""]).Value;
+
+        Assert.Equal("/images/first.jpg", product.ImageUrl);
+        Assert.Equal(["/images/first.jpg", "/images/second.jpg"], product.ImageUrls);
+
+        var cleared = product.UpdateDetails("Bidon", null, null, Now.AddMinutes(1), []);
+        Assert.True(cleared.IsSuccess);
+        Assert.Null(product.ImageUrl);
+        Assert.Empty(product.ImageUrls);
+    }
+
+    [Fact]
+    public void UpdateDetails_rejects_more_than_max_images()
+    {
+        var product = Product.Create(CategoryId.New(), "Bidon", null, Money.From(100m), 5, null, true, Now).Value;
+        var tooMany = Enumerable.Range(1, Product.MaxImages + 1).Select(i => $"/images/p{i}.jpg").ToList();
+
+        var result = product.UpdateDetails("Bidon", null, null, Now.AddMinutes(1), tooMany);
+
+        Assert.Equal(ErrorType.Validation, result.Error!.Type);
+        Assert.True(result.Error.Details!.ContainsKey(nameof(Product.ImageUrls)));
+    }
 }
 
 public sealed class OrderTests
@@ -498,6 +526,57 @@ public sealed class OrderTests
 
         Assert.False(secondTry.IsSuccess);
         Assert.True(secondTry.Error!.Details!.ContainsKey("PromoCode"));
+    }
+
+    [Fact]
+    public void Quote_calculates_promotions_and_vouchers_without_mutating_stock_or_voucher()
+    {
+        var timed = NewProduct(100m, 5);
+        timed.SetPromotion(PromotionType.TimeLimited, 20, null, Now.AddHours(-1), Now.AddHours(1), Now);
+
+        var coded = NewProduct(50m, 4);
+        coded.SetPromotion(PromotionType.PromoCode, 10, "KOD10", null, null, Now);
+
+        var voucher = DiscountCode.Create(
+            "VIP-15",
+            DiscountValueType.FixedAmount,
+            15m,
+            maxUses: 1,
+            assignedEmail: "jan@shop.local",
+            startsAt: null,
+            endsAt: Now.AddDays(10),
+            isActive: true,
+            note: null,
+            Now).Value;
+
+        var quote = Order.Quote(
+            "jan@shop.local",
+            [new OrderLine(timed, 1), new OrderLine(coded, 2)],
+            Now,
+            promoCodes: ["kod10", "vip-15"],
+            discountCodes: [voucher]);
+
+        Assert.True(quote.IsSuccess);
+        Assert.Equal(["KOD10", "VIP-15"], quote.Value.AppliedPromoCodes);
+        Assert.Equal(Money.From(170m), quote.Value.Subtotal); // 80 + 2 * 45
+        Assert.Equal(Money.From(15m), quote.Value.PromoDiscount);
+        Assert.Equal(Money.From(155m), quote.Value.Total);
+        Assert.Equal(5, timed.Stock);
+        Assert.Equal(4, coded.Stock);
+        Assert.Equal(0, voucher.UsedCount);
+    }
+
+    [Fact]
+    public void Quote_rejects_inactive_and_insufficient_stock()
+    {
+        var inactive = NewProduct(10m, 5, isActive: false);
+        var inactiveResult = Order.Quote("jan@shop.local", [new OrderLine(inactive, 1)], Now);
+        Assert.Equal("order.product_unavailable", inactiveResult.Error!.Code);
+
+        var low = NewProduct(10m, 1);
+        var lowResult = Order.Quote("jan@shop.local", [new OrderLine(low, 2)], Now);
+        Assert.Equal("order.insufficient_stock", lowResult.Error!.Code);
+        Assert.Equal(1, low.Stock);
     }
 }
 

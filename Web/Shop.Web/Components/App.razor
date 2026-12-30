@@ -6,6 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
     <ResourcePreloader />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@300;400;500;600&display=swap" />
     <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["Shop.Web.styles.css"]" />
@@ -103,8 +106,745 @@
                         }
                     }
                     return removed;
+                },
+                downloadFile: function (filename, content, mimeType) {
+                    var blob = new Blob([content], { type: mimeType || 'application/json;charset=utf-8' });
+                    var url = URL.createObjectURL(blob);
+                    var a = document.createElement('a');
+                    a.href = url;
+                    a.download = filename || 'export.json';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
                 }
             };
+
+            var CART_KEY = 'shop.cart.v1';
+            var MAX_LINES = 50;
+            var MAX_QTY = 99;
+            var MAX_CODES = 5;
+
+            function readCart() {
+                try {
+                    var raw = localStorage.getItem(CART_KEY);
+                    if (!raw) return { items: [], promoCodes: [] };
+                    var parsed = JSON.parse(raw);
+                    var items = Array.isArray(parsed.items) ? parsed.items : [];
+                    var promoCodes = Array.isArray(parsed.promoCodes) ? parsed.promoCodes : [];
+                    return {
+                        items: items
+                            .filter(function (i) { return i && typeof i.productId === 'string' && Number(i.quantity) >= 1; })
+                            .slice(0, MAX_LINES)
+                            .map(function (i) { return { productId: i.productId, quantity: Math.min(MAX_QTY, Math.max(1, Math.floor(Number(i.quantity)))) }; }),
+                        promoCodes: promoCodes
+                            .filter(function (c) { return typeof c === 'string' && c.trim().length > 0; })
+                            .map(function (c) { return c.trim().toUpperCase(); })
+                            .slice(0, MAX_CODES)
+                    };
+                } catch (e) {
+                    return { items: [], promoCodes: [] };
+                }
+            }
+
+            function writeCart(cart) {
+                localStorage.setItem(CART_KEY, JSON.stringify(cart));
+                syncBadges(cart);
+            }
+
+            function totalCount(cart) {
+                return cart.items.reduce(function (sum, item) { return sum + item.quantity; }, 0);
+            }
+
+            function syncBadges(cart) {
+                var c = cart || readCart();
+                var count = totalCount(c);
+                var badges = document.querySelectorAll('[data-cart-count]');
+                badges.forEach(function (el) {
+                    el.textContent = String(count);
+                    el.classList.toggle('is-empty', count === 0);
+                });
+            }
+
+            function showToast(message, isError, linkHref, linkLabel) {
+                var host = document.getElementById('shop-toast-host');
+                if (!host) return;
+                var toast = document.createElement('div');
+                toast.className = 'shop-toast ' + (isError ? 'shop-toast-error' : 'shop-toast-success');
+                toast.setAttribute('role', 'status');
+
+                var text = document.createElement('span');
+                text.textContent = message;
+                toast.appendChild(text);
+
+                if (!isError && linkHref !== null) {
+                    var link = document.createElement('a');
+                    link.href = linkHref || '/koszyk';
+                    link.className = 'shop-toast-link';
+                    link.textContent = linkLabel || 'Koszyk';
+                    toast.appendChild(link);
+                }
+
+                host.appendChild(toast);
+                setTimeout(function () {
+                    toast.classList.add('is-hiding');
+                    setTimeout(function () {
+                        if (toast.parentNode) toast.parentNode.removeChild(toast);
+                    }, 220);
+                }, 3200);
+            }
+
+            window.shopCart = {
+                get: readCart,
+                getJson: function () { return JSON.stringify(readCart()); },
+                count: function () { return totalCount(readCart()); },
+                syncBadges: function () { syncBadges(); },
+                add: function (productId, qty, productName, maxStock) {
+                    if (!productId) return { ok: false };
+                    var cart = readCart();
+                    var addQty = Math.min(MAX_QTY, Math.max(1, Math.floor(Number(qty) || 1)));
+                    var stockLimit = maxStock !== undefined && maxStock !== null && Number(maxStock) > 0
+                        ? Math.min(MAX_QTY, Math.floor(Number(maxStock)))
+                        : MAX_QTY;
+
+                    var existing = cart.items.find(function (i) { return i.productId.toLowerCase() === productId.toLowerCase(); });
+                    if (!existing && cart.items.length >= MAX_LINES) {
+                        showToast('Koszyk może zawierać maksymalnie ' + MAX_LINES + ' różnych produktów.', true);
+                        return { ok: false };
+                    }
+
+                    var currentQty = existing ? existing.quantity : 0;
+                    var nextQty = Math.min(stockLimit, currentQty + addQty);
+                    if (nextQty <= currentQty && currentQty >= stockLimit) {
+                        showToast('Osiągnięto maksymalną dostępną ilość w koszyku.', true);
+                        return { ok: false };
+                    }
+
+                    if (existing) {
+                        existing.quantity = nextQty;
+                    } else {
+                        cart.items.push({ productId: productId, quantity: nextQty });
+                    }
+
+                    writeCart(cart);
+                    var label = productName ? ('Dodano „' + productName + '” do koszyka.') : 'Dodano produkt do koszyka.';
+                    showToast(label, false);
+                    return { ok: true, count: totalCount(cart) };
+                },
+                setQuantity: function (productId, qty) {
+                    var cart = readCart();
+                    var q = Math.floor(Number(qty) || 0);
+                    if (q <= 0) {
+                        cart.items = cart.items.filter(function (i) { return i.productId.toLowerCase() !== productId.toLowerCase(); });
+                    } else {
+                        var existing = cart.items.find(function (i) { return i.productId.toLowerCase() === productId.toLowerCase(); });
+                        if (existing) {
+                            existing.quantity = Math.min(MAX_QTY, q);
+                        }
+                    }
+                    writeCart(cart);
+                },
+                remove: function (productId) {
+                    var cart = readCart();
+                    cart.items = cart.items.filter(function (i) { return i.productId.toLowerCase() !== productId.toLowerCase(); });
+                    writeCart(cart);
+                },
+                removeMany: function (productIds) {
+                    if (!Array.isArray(productIds)) return;
+                    var set = new Set(productIds.map(function (id) { return String(id).toLowerCase(); }));
+                    var cart = readCart();
+                    cart.items = cart.items.filter(function (i) { return !set.has(i.productId.toLowerCase()); });
+                    writeCart(cart);
+                },
+                setPromoCodes: function (codes) {
+                    var cart = readCart();
+                    cart.promoCodes = Array.isArray(codes)
+                        ? codes.map(function (c) { return String(c).trim().toUpperCase(); }).filter(Boolean).slice(0, MAX_CODES)
+                        : [];
+                    writeCart(cart);
+                },
+                clear: function () {
+                    writeCart({ items: [], promoCodes: [] });
+                }
+            };
+
+            var FAV_KEY = 'shop.favorites.v1';
+            var MAX_FAVS = 100;
+
+            function readFavorites() {
+                try {
+                    var raw = localStorage.getItem(FAV_KEY);
+                    if (!raw) return [];
+                    var parsed = JSON.parse(raw);
+                    if (!Array.isArray(parsed)) return [];
+                    var seen = new Set();
+                    var result = [];
+                    for (var i = 0; i < parsed.length && result.length < MAX_FAVS; i++) {
+                        if (typeof parsed[i] === 'string' && parsed[i].trim().length > 0) {
+                            var norm = parsed[i].trim();
+                            var lower = norm.toLowerCase();
+                            if (!seen.has(lower)) {
+                                seen.add(lower);
+                                result.push(norm);
+                            }
+                        }
+                    }
+                    return result;
+                } catch (e) {
+                    return [];
+                }
+            }
+
+            function writeFavorites(ids) {
+                localStorage.setItem(FAV_KEY, JSON.stringify(ids.slice(0, MAX_FAVS)));
+                syncFavoritesUi(ids);
+            }
+
+            function syncFavoritesUi(ids) {
+                var list = ids || readFavorites();
+                var set = new Set(list.map(function (id) { return id.toLowerCase(); }));
+
+                document.querySelectorAll('[data-fav-count]').forEach(function (el) {
+                    el.textContent = String(list.length);
+                    el.classList.toggle('is-empty', list.length === 0);
+                });
+
+                document.querySelectorAll('[data-fav-id]').forEach(function (btn) {
+                    var id = (btn.getAttribute('data-fav-id') || '').toLowerCase();
+                    var active = id.length > 0 && set.has(id);
+                    btn.classList.toggle('is-active', active);
+                    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                    var label = active ? 'Usuń z ulubionych' : 'Dodaj do ulubionych';
+                    btn.setAttribute('aria-label', label);
+                    btn.setAttribute('title', label);
+                });
+            }
+
+            window.shopFavorites = {
+                get: readFavorites,
+                getJson: function () { return JSON.stringify(readFavorites()); },
+                count: function () { return readFavorites().length; },
+                has: function (productId) {
+                    if (!productId) return false;
+                    var lower = productId.toLowerCase();
+                    return readFavorites().some(function (id) { return id.toLowerCase() === lower; });
+                },
+                syncUi: function () { syncFavoritesUi(); },
+                toggle: function (productId, productName) {
+                    if (!productId) return { ok: false, active: false };
+                    var list = readFavorites();
+                    var lower = productId.toLowerCase();
+                    var idx = list.findIndex(function (id) { return id.toLowerCase() === lower; });
+                    if (idx >= 0) {
+                        list.splice(idx, 1);
+                        writeFavorites(list);
+                        var removedMsg = productName ? ('Usunięto „' + productName + '” z ulubionych.') : 'Usunięto z ulubionych.';
+                        showToast(removedMsg, false, null, null);
+                        return { ok: true, active: false, count: list.length };
+                    }
+                    if (list.length >= MAX_FAVS) {
+                        showToast('Lista ulubionych może zawierać maksymalnie ' + MAX_FAVS + ' produktów.', true);
+                        return { ok: false, active: false, count: list.length };
+                    }
+                    list.unshift(productId);
+                    writeFavorites(list);
+                    var addedMsg = productName ? ('Dodano „' + productName + '” do ulubionych.') : 'Dodano do ulubionych.';
+                    showToast(addedMsg, false, '/ulubione', 'Ulubione');
+                    return { ok: true, active: true, count: list.length };
+                },
+                remove: function (productId) {
+                    if (!productId) return;
+                    var lower = productId.toLowerCase();
+                    writeFavorites(readFavorites().filter(function (id) { return id.toLowerCase() !== lower; }));
+                },
+                removeMany: function (productIds) {
+                    if (!Array.isArray(productIds)) return;
+                    var set = new Set(productIds.map(function (id) { return String(id).toLowerCase(); }));
+                    writeFavorites(readFavorites().filter(function (id) { return !set.has(id.toLowerCase()); }));
+                },
+                clear: function () {
+                    writeFavorites([]);
+                }
+            };
+
+            document.addEventListener('input', function (ev) {
+                var el = ev.target;
+                if (!el || !el.matches || !el.matches('[data-postal-code]')) return;
+                var raw = el.value || '';
+                var digits = raw.replace(/\D/g, '').slice(0, 5);
+                var formatted;
+                if (digits.length > 2) {
+                    formatted = digits.slice(0, 2) + '-' + digits.slice(2);
+                } else if (digits.length === 2 && raw.endsWith('-') && ev.inputType !== 'deleteContentBackward') {
+                    formatted = digits + '-';
+                } else {
+                    formatted = digits;
+                }
+                if (el.value !== formatted) {
+                    el.value = formatted;
+                }
+            }, true);
+
+            document.addEventListener('click', function (ev) {
+                var pwToggle = ev.target && ev.target.closest ? ev.target.closest('[data-password-toggle]') : null;
+                if (pwToggle) {
+                    ev.preventDefault();
+                    var wrap = pwToggle.closest('.password-field');
+                    var input = wrap ? wrap.querySelector('input') : null;
+                    if (!input) return;
+                    var show = input.type === 'password';
+                    input.type = show ? 'text' : 'password';
+                    pwToggle.classList.toggle('is-visible', show);
+                    pwToggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+                    var label = show ? 'Ukryj hasło' : 'Pokaż hasło';
+                    pwToggle.setAttribute('aria-label', label);
+                    pwToggle.setAttribute('title', label);
+                    return;
+                }
+
+                var favBtn = ev.target && ev.target.closest ? ev.target.closest('[data-fav-id]') : null;
+                if (favBtn) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    var favId = favBtn.getAttribute('data-fav-id');
+                    var favName = favBtn.getAttribute('data-fav-name') || '';
+                    window.shopFavorites.toggle(favId, favName);
+                    return;
+                }
+
+                var thumbBtn = ev.target && ev.target.closest ? ev.target.closest('[data-pdp-thumb-src]') : null;
+                if (thumbBtn) {
+                    ev.preventDefault();
+                    var newSrc = thumbBtn.getAttribute('data-pdp-thumb-src');
+                    var mainImg = document.querySelector('[data-pdp-gallery] img');
+                    if (mainImg && newSrc) {
+                        mainImg.src = newSrc;
+                    }
+                    document.querySelectorAll('[data-pdp-thumb-src]').forEach(function (btn) {
+                        var active = btn === thumbBtn;
+                        btn.classList.toggle('is-active', active);
+                        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                    });
+                    return;
+                }
+
+                var lightboxTrigger = ev.target && ev.target.closest ? ev.target.closest('[data-pdp-lightbox-trigger]') : null;
+                if (lightboxTrigger) {
+                    ev.preventDefault();
+                    window.shopLightbox.openFromGallery();
+                    return;
+                }
+
+                var btn = ev.target && ev.target.closest ? ev.target.closest('[data-add-cart-id]') : null;
+                if (!btn || btn.disabled) return;
+                ev.preventDefault();
+                var id = btn.getAttribute('data-add-cart-id');
+                var name = btn.getAttribute('data-add-cart-name') || '';
+                var maxAttr = btn.getAttribute('data-add-cart-max');
+                var maxStock = maxAttr ? Number(maxAttr) : null;
+                var qty = 1;
+                var qtyInputId = btn.getAttribute('data-add-cart-qty-input');
+                if (qtyInputId) {
+                    var input = document.getElementById(qtyInputId);
+                    if (input) qty = Number(input.value) || 1;
+                }
+                window.shopCart.add(id, qty, name, maxStock);
+            });
+
+            window.shopLightbox = (function () {
+                var overlay = null;
+                var imgEl = null;
+                var counterEl = null;
+                var zoomLabelEl = null;
+                var prevBtn = null;
+                var nextBtn = null;
+                var thumbsEl = null;
+
+                var images = [];
+                var altText = '';
+                var index = 0;
+                var scale = 1;
+                var tx = 0;
+                var ty = 0;
+                var isOpen = false;
+                var dragging = false;
+                var moved = false;
+                var startX = 0;
+                var startY = 0;
+                var originTx = 0;
+                var originTy = 0;
+                var lastBodyOverflow = '';
+
+                function clamp(val, min, max) {
+                    return Math.min(max, Math.max(min, val));
+                }
+
+                function clampPan() {
+                    if (scale <= 1 || !imgEl) {
+                        tx = 0;
+                        ty = 0;
+                        return;
+                    }
+                    var rect = imgEl.parentElement.getBoundingClientRect();
+                    var maxTx = Math.max(120, rect.width * (scale - 1) * 0.55);
+                    var maxTy = Math.max(120, rect.height * (scale - 1) * 0.55);
+                    tx = clamp(tx, -maxTx, maxTx);
+                    ty = clamp(ty, -maxTy, maxTy);
+                }
+
+                function applyTransform() {
+                    if (!imgEl) return;
+                    clampPan();
+                    imgEl.style.transform = 'translate(' + tx + 'px, ' + ty + 'px) scale(' + scale + ')';
+                    imgEl.classList.toggle('is-zoomed', scale > 1.01);
+                    imgEl.classList.toggle('is-dragging', dragging);
+                    if (zoomLabelEl) {
+                        zoomLabelEl.textContent = Math.round(scale * 100) + '%';
+                    }
+                }
+
+                function setZoom(nextScale) {
+                    scale = clamp(Math.round(nextScale * 100) / 100, 1, 4);
+                    if (scale <= 1.01) {
+                        scale = 1;
+                        tx = 0;
+                        ty = 0;
+                    }
+                    applyTransform();
+                }
+
+                function resetZoom() {
+                    scale = 1;
+                    tx = 0;
+                    ty = 0;
+                    applyTransform();
+                }
+
+                function syncPageGallery(src) {
+                    var pageImg = document.querySelector('[data-pdp-gallery] img');
+                    if (pageImg && src) {
+                        pageImg.src = src;
+                    }
+                    document.querySelectorAll('[data-pdp-thumb-src]').forEach(function (btn) {
+                        var active = btn.getAttribute('data-pdp-thumb-src') === src;
+                        btn.classList.toggle('is-active', active);
+                        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                    });
+                }
+
+                function renderCurrent() {
+                    if (!imgEl || images.length === 0) return;
+                    var src = images[index];
+                    imgEl.src = src;
+                    imgEl.alt = altText;
+                    resetZoom();
+
+                    var hasMany = images.length > 1;
+                    if (counterEl) {
+                        counterEl.textContent = (index + 1) + ' / ' + images.length;
+                        counterEl.hidden = !hasMany;
+                    }
+                    if (prevBtn) prevBtn.hidden = !hasMany;
+                    if (nextBtn) nextBtn.hidden = !hasMany;
+
+                    if (thumbsEl) {
+                        thumbsEl.hidden = !hasMany;
+                        Array.prototype.forEach.call(thumbsEl.children, function (el, i) {
+                            el.classList.toggle('is-active', i === index);
+                            el.setAttribute('aria-pressed', i === index ? 'true' : 'false');
+                        });
+                    }
+
+                    if (hasMany) {
+                        syncPageGallery(src);
+                    }
+                }
+
+                function step(delta) {
+                    if (images.length <= 1) return;
+                    index = (index + delta + images.length) % images.length;
+                    renderCurrent();
+                }
+
+                function close() {
+                    if (!isOpen || !overlay) return;
+                    isOpen = false;
+                    dragging = false;
+                    overlay.hidden = true;
+                    document.body.style.overflow = lastBodyOverflow;
+                }
+
+                function ensureDom() {
+                    if (overlay) return;
+
+                    overlay = document.createElement('div');
+                    overlay.id = 'shop-lightbox';
+                    overlay.className = 'shop-lightbox';
+                    overlay.hidden = true;
+                    overlay.setAttribute('role', 'dialog');
+                    overlay.setAttribute('aria-modal', 'true');
+                    overlay.setAttribute('aria-label', 'Podgląd zdjęcia produktu');
+
+                    var toolbar = document.createElement('div');
+                    toolbar.className = 'shop-lightbox-toolbar';
+
+                    counterEl = document.createElement('span');
+                    counterEl.className = 'shop-lightbox-counter';
+
+                    var controls = document.createElement('div');
+                    controls.className = 'shop-lightbox-controls';
+
+                    var zoomOutBtn = document.createElement('button');
+                    zoomOutBtn.type = 'button';
+                    zoomOutBtn.className = 'shop-lightbox-btn';
+                    zoomOutBtn.textContent = '\u2212';
+                    zoomOutBtn.setAttribute('aria-label', 'Oddal');
+                    zoomOutBtn.title = 'Oddal (-)';
+                    zoomOutBtn.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        setZoom(scale - 0.4);
+                    });
+
+                    zoomLabelEl = document.createElement('button');
+                    zoomLabelEl.type = 'button';
+                    zoomLabelEl.className = 'shop-lightbox-btn shop-lightbox-zoom-label';
+                    zoomLabelEl.textContent = '100%';
+                    zoomLabelEl.setAttribute('aria-label', 'Resetuj powiększenie do 100%');
+                    zoomLabelEl.title = 'Resetuj powiększenie (0)';
+                    zoomLabelEl.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        resetZoom();
+                    });
+
+                    var zoomInBtn = document.createElement('button');
+                    zoomInBtn.type = 'button';
+                    zoomInBtn.className = 'shop-lightbox-btn';
+                    zoomInBtn.textContent = '+';
+                    zoomInBtn.setAttribute('aria-label', 'Przybliż');
+                    zoomInBtn.title = 'Przybliż (+)';
+                    zoomInBtn.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        setZoom(scale + 0.4);
+                    });
+
+                    var closeBtn = document.createElement('button');
+                    closeBtn.type = 'button';
+                    closeBtn.className = 'shop-lightbox-btn shop-lightbox-close';
+                    closeBtn.textContent = '\u00d7';
+                    closeBtn.setAttribute('aria-label', 'Zamknij podgląd');
+                    closeBtn.title = 'Zamknij (Esc)';
+                    closeBtn.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        close();
+                    });
+
+                    controls.appendChild(zoomOutBtn);
+                    controls.appendChild(zoomLabelEl);
+                    controls.appendChild(zoomInBtn);
+                    controls.appendChild(closeBtn);
+                    toolbar.appendChild(counterEl);
+                    toolbar.appendChild(controls);
+
+                    var stage = document.createElement('div');
+                    stage.className = 'shop-lightbox-stage';
+
+                    prevBtn = document.createElement('button');
+                    prevBtn.type = 'button';
+                    prevBtn.className = 'shop-lightbox-nav is-prev';
+                    prevBtn.textContent = '\u2039';
+                    prevBtn.setAttribute('aria-label', 'Poprzednie zdjęcie');
+                    prevBtn.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        step(-1);
+                    });
+
+                    nextBtn = document.createElement('button');
+                    nextBtn.type = 'button';
+                    nextBtn.className = 'shop-lightbox-nav is-next';
+                    nextBtn.textContent = '\u203a';
+                    nextBtn.setAttribute('aria-label', 'Następne zdjęcie');
+                    nextBtn.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        step(1);
+                    });
+
+                    imgEl = document.createElement('img');
+                    imgEl.className = 'shop-lightbox-img';
+                    imgEl.draggable = false;
+
+                    stage.appendChild(prevBtn);
+                    stage.appendChild(imgEl);
+                    stage.appendChild(nextBtn);
+
+                    thumbsEl = document.createElement('div');
+                    thumbsEl.className = 'shop-lightbox-thumbs';
+
+                    overlay.appendChild(toolbar);
+                    overlay.appendChild(stage);
+                    overlay.appendChild(thumbsEl);
+                    document.body.appendChild(overlay);
+
+                    stage.addEventListener('click', function (e) {
+                        if (e.target === stage) {
+                            close();
+                        }
+                    });
+
+                    stage.addEventListener('wheel', function (e) {
+                        if (!isOpen) return;
+                        e.preventDefault();
+                        var delta = e.deltaY < 0 ? 0.25 : -0.25;
+                        setZoom(scale + delta);
+                    }, { passive: false });
+
+                    imgEl.addEventListener('pointerdown', function (e) {
+                        if (e.button !== 0) return;
+                        moved = false;
+                        startX = e.clientX;
+                        startY = e.clientY;
+                        originTx = tx;
+                        originTy = ty;
+                        if (scale > 1.01) {
+                            dragging = true;
+                            imgEl.setPointerCapture(e.pointerId);
+                            applyTransform();
+                        }
+                    });
+
+                    imgEl.addEventListener('pointermove', function (e) {
+                        var dx = e.clientX - startX;
+                        var dy = e.clientY - startY;
+                        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+                            moved = true;
+                        }
+                        if (!dragging) return;
+                        tx = originTx + dx;
+                        ty = originTy + dy;
+                        applyTransform();
+                    });
+
+                    imgEl.addEventListener('pointerup', function (e) {
+                        if (dragging) {
+                            dragging = false;
+                            try { imgEl.releasePointerCapture(e.pointerId); } catch (_) { }
+                            applyTransform();
+                        }
+                    });
+
+                    imgEl.addEventListener('pointercancel', function () {
+                        dragging = false;
+                        applyTransform();
+                    });
+
+                    imgEl.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        if (moved) {
+                            moved = false;
+                            return;
+                        }
+                        if (scale > 1.01) {
+                            resetZoom();
+                        } else {
+                            setZoom(2.2);
+                        }
+                    });
+
+                    document.addEventListener('keydown', function (e) {
+                        if (!isOpen) return;
+                        if (e.key === 'Escape') {
+                            e.preventDefault();
+                            close();
+                        } else if (e.key === 'ArrowLeft') {
+                            e.preventDefault();
+                            step(-1);
+                        } else if (e.key === 'ArrowRight') {
+                            e.preventDefault();
+                            step(1);
+                        } else if (e.key === '+' || e.key === '=') {
+                            e.preventDefault();
+                            setZoom(scale + 0.4);
+                        } else if (e.key === '-') {
+                            e.preventDefault();
+                            setZoom(scale - 0.4);
+                        } else if (e.key === '0') {
+                            e.preventDefault();
+                            resetZoom();
+                        }
+                    });
+                }
+
+                function buildThumbs() {
+                    if (!thumbsEl) return;
+                    thumbsEl.innerHTML = '';
+                    if (images.length <= 1) return;
+                    images.forEach(function (src, i) {
+                        var btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'shop-lightbox-thumb' + (i === index ? ' is-active' : '');
+                        btn.setAttribute('aria-label', 'Zdjęcie ' + (i + 1));
+                        btn.setAttribute('aria-pressed', i === index ? 'true' : 'false');
+                        var tImg = document.createElement('img');
+                        tImg.src = src;
+                        tImg.alt = altText;
+                        btn.appendChild(tImg);
+                        btn.addEventListener('click', function (e) {
+                            e.stopPropagation();
+                            index = i;
+                            renderCurrent();
+                        });
+                        thumbsEl.appendChild(btn);
+                    });
+                }
+
+                function openFromGallery() {
+                    var pageImg = document.querySelector('[data-pdp-gallery] img');
+                    if (!pageImg) return;
+                    var currentAttrSrc = pageImg.getAttribute('src') || pageImg.src;
+                    if (!currentAttrSrc) return;
+
+                    var thumbBtns = Array.prototype.slice.call(document.querySelectorAll('[data-pdp-thumb-src]'));
+                    if (thumbBtns.length > 0) {
+                        images = thumbBtns.map(function (b) { return b.getAttribute('data-pdp-thumb-src'); }).filter(Boolean);
+                        index = images.indexOf(currentAttrSrc);
+                        if (index < 0) {
+                            index = images.findIndex(function (s) { return pageImg.src.indexOf(s) >= 0; });
+                        }
+                        if (index < 0) index = 0;
+                    } else {
+                        images = [currentAttrSrc];
+                        index = 0;
+                    }
+
+                    altText = pageImg.alt || '';
+                    ensureDom();
+                    buildThumbs();
+                    lastBodyOverflow = document.body.style.overflow;
+                    document.body.style.overflow = 'hidden';
+                    isOpen = true;
+                    overlay.hidden = false;
+                    renderCurrent();
+                }
+
+                return { openFromGallery: openFromGallery, close: close };
+            })();
+
+            document.addEventListener('keydown', function (ev) {
+                if (ev.key !== 'Enter' && ev.key !== ' ') return;
+                var trigger = ev.target && ev.target.closest ? ev.target.closest('[data-pdp-lightbox-trigger]') : null;
+                if (!trigger) return;
+                ev.preventDefault();
+                window.shopLightbox.openFromGallery();
+            });
+
+            window.addEventListener('storage', function (ev) {
+                if (ev.key === CART_KEY) syncBadges();
+                if (ev.key === FAV_KEY) syncFavoritesUi();
+            });
+
+            document.addEventListener('DOMContentLoaded', function () {
+                syncBadges();
+                syncFavoritesUi();
+            });
         })();
     </script>
     <HeadOutlet />
@@ -120,7 +860,12 @@
             function attach() {
                 if (!attached && window.Blazor && window.shopApplyUi) {
                     attached = true;
-                    window.Blazor.addEventListener('enhancedload', window.shopApplyUi);
+                    window.Blazor.addEventListener('enhancedload', function () {
+                        window.shopApplyUi();
+                        if (window.shopCart) window.shopCart.syncBadges();
+                        if (window.shopFavorites) window.shopFavorites.syncUi();
+                        if (window.shopLightbox) window.shopLightbox.close();
+                    });
                 }
             }
             attach();

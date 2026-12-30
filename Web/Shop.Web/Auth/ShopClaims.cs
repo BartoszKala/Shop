@@ -4,7 +4,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Shop.Web.Auth;
 
-/// <summary>Nazwy claimów i ról z tokenu IdentityService.</summary>
+/// <summary>Nazwy claimów z tokenu IdentityService.</summary>
 public static class ShopClaims
 {
     public const string Subject = "sub";
@@ -12,8 +12,6 @@ public static class ShopClaims
     public const string Email = "email";
     public const string Name = "name";
     public const string Role = "role";
-
-    public const string AdminRole = "Admin";
 
     private static readonly string[] CopiedClaims = [Subject, SessionId, Email, Name, Role];
 

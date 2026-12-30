@@ -1,0 +1,7 @@
+﻿@* Cały folder Admin: tylko rola Admin (Shop API sprawdza to samo po swojej stronie) *@
+@layout MainLayout
+@attribute [Authorize(Roles = ShopClaims.AdminRole)]
+@inject ShopApiClient Api
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject AdminFilterStateStore FilterState

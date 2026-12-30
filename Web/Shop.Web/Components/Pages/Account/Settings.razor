@@ -1,8 +1,8 @@
 @page "/settings"
-@page "/admin/settings"
 @attribute [Authorize]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AccountApiClient AccountApi
+@inject NavigationManager Navigation
 @inject IJSRuntime JS
 
 <PageTitle>Ustawienia</PageTitle>
@@ -33,6 +33,11 @@
     <li class="nav-item">
         <button type="button" class="nav-link @(_tab == "sessions" ? "active" : null)" @onclick='() => SelectTabAsync("sessions")'>
             Sesje i bezpieczeństwo
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class="nav-link @(_tab == "privacy" ? "active" : null)" @onclick='() => SelectTabAsync("privacy")'>
+            Prywatność i RODO
         </button>
     </li>
 </ul>
@@ -86,20 +91,6 @@
                 <h2 class="h5 mb-3">Układ i wygoda pracy</h2>
 
                 <div class="mb-4">
-                    <div class="form-label fw-semibold">Położenie paska bocznego (desktop)</div>
-                    <div class="btn-group w-100" role="group" aria-label="Położenie paska bocznego">
-                        <button type="button" class="btn @(_ui.SidebarPosition == "left" ? "btn-primary" : "btn-outline-secondary")"
-                                @onclick='() => SetSidebarPositionAsync("left")'>
-                            Po lewej stronie
-                        </button>
-                        <button type="button" class="btn @(_ui.SidebarPosition == "right" ? "btn-primary" : "btn-outline-secondary")"
-                                @onclick='() => SetSidebarPositionAsync("right")'>
-                            Po prawej stronie
-                        </button>
-                    </div>
-                </div>
-
-                <div class="mb-4">
                     <div class="form-label fw-semibold">Gęstość tabel i kart</div>
                     <div class="btn-group w-100" role="group" aria-label="Gęstość tabel">
                         <button type="button" class="btn @(_ui.Density == "comfortable" ? "btn-primary" : "btn-outline-secondary")"
@@ -111,22 +102,6 @@
                             Kompaktowa
                         </button>
                     </div>
-                </div>
-
-                <div class="pt-3 border-top">
-                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <div>
-                            <div class="fw-semibold small">Zapisane filtry i sortowania list</div>
-                            <div class="text-muted small">Resetuje zapamiętane filtry na listach produktów, kategorii, zamówień i kodów.</div>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="ClearSavedFiltersAsync">
-                            Wyczyść filtry
-                        </button>
-                    </div>
-                    @if (_uiMessage is not null)
-                    {
-                        <div class="alert alert-success py-2 mt-2 mb-0 small">@_uiMessage</div>
-                    }
                 </div>
             </div>
         </div>
@@ -193,7 +168,10 @@ else if (_tab == "account")
                         </div>
                         <div class="mb-3">
                             <label for="emailPassword" class="form-label">Obecne hasło</label>
-                            <InputText id="emailPassword" type="password" @bind-Value="_emailForm.Password" class="form-control" autocomplete="current-password" />
+                            <div class="password-field">
+                                <InputText id="emailPassword" type="password" @bind-Value="_emailForm.Password" class="form-control" autocomplete="current-password" />
+                                <PasswordToggleButton />
+                            </div>
                             <ValidationMessage For="() => _emailForm.Password" />
                         </div>
                         <button type="submit" class="btn btn-outline-primary" disabled="@_busy">Wyślij link potwierdzający</button>
@@ -217,17 +195,26 @@ else if (_tab == "account")
                         <ServerValidation @ref="_passwordValidation" />
                         <div class="mb-3">
                             <label for="currentPassword" class="form-label">Obecne hasło</label>
-                            <InputText id="currentPassword" type="password" @bind-Value="_passwordForm.CurrentPassword" class="form-control" autocomplete="current-password" />
+                            <div class="password-field">
+                                <InputText id="currentPassword" type="password" @bind-Value="_passwordForm.CurrentPassword" class="form-control" autocomplete="current-password" />
+                                <PasswordToggleButton />
+                            </div>
                             <ValidationMessage For="() => _passwordForm.CurrentPassword" />
                         </div>
                         <div class="mb-3">
                             <label for="newPassword" class="form-label">Nowe hasło</label>
-                            <InputText id="newPassword" type="password" @bind-Value="_passwordForm.NewPassword" class="form-control" autocomplete="new-password" />
+                            <div class="password-field">
+                                <InputText id="newPassword" type="password" @bind-Value="_passwordForm.NewPassword" class="form-control" autocomplete="new-password" />
+                                <PasswordToggleButton />
+                            </div>
                             <ValidationMessage For="() => _passwordForm.NewPassword" />
                         </div>
                         <div class="mb-3">
                             <label for="confirmPassword" class="form-label">Powtórz nowe hasło</label>
-                            <InputText id="confirmPassword" type="password" @bind-Value="_passwordForm.ConfirmPassword" class="form-control" autocomplete="new-password" />
+                            <div class="password-field">
+                                <InputText id="confirmPassword" type="password" @bind-Value="_passwordForm.ConfirmPassword" class="form-control" autocomplete="new-password" />
+                                <PasswordToggleButton />
+                            </div>
                             <ValidationMessage For="() => _passwordForm.ConfirmPassword" />
                         </div>
                         <button type="submit" class="btn btn-primary" disabled="@_busy">Zmień hasło</button>
@@ -341,7 +328,10 @@ else if (_tab == "security")
                             <div class="row g-2 align-items-end">
                                 <div class="col-sm-6">
                                     <label for="regenPassword" class="form-label">Potwierdź hasłem, aby wygenerować nowe kody zapasowe</label>
-                                    <InputText id="regenPassword" type="password" @bind-Value="_twoFactorPasswordForm.Password" class="form-control" />
+                                    <div class="password-field">
+                                        <InputText id="regenPassword" type="password" @bind-Value="_twoFactorPasswordForm.Password" class="form-control" />
+                                        <PasswordToggleButton />
+                                    </div>
                                     <ValidationMessage For="() => _twoFactorPasswordForm.Password" />
                                 </div>
                                 <div class="col-sm-auto">
@@ -355,7 +345,10 @@ else if (_tab == "security")
                             <div class="row g-2 align-items-end">
                                 <div class="col-sm-6">
                                     <label for="disablePassword" class="form-label">Potwierdź hasłem, aby wyłączyć 2FA</label>
-                                    <InputText id="disablePassword" type="password" @bind-Value="_disableTwoFactorForm.Password" class="form-control" />
+                                    <div class="password-field">
+                                        <InputText id="disablePassword" type="password" @bind-Value="_disableTwoFactorForm.Password" class="form-control" />
+                                        <PasswordToggleButton />
+                                    </div>
                                     <ValidationMessage For="() => _disableTwoFactorForm.Password" />
                                 </div>
                                 <div class="col-sm-auto">
@@ -491,6 +484,142 @@ else if (_tab == "sessions")
         </div>
     </div>
 }
+else if (_tab == "privacy")
+{
+    @if (_consents is null && _error is null)
+    {
+        <p><em>Wczytywanie ustawień prywatności…</em></p>
+    }
+    else if (_consents is not null)
+    {
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <div class="card p-4 mb-3">
+                    <h2 class="h5 mb-3">Zgody i dokumenty prawne</h2>
+
+                    <ApiErrorAlert Error="_privacyError" />
+                    @if (_privacyMessage is not null)
+                    {
+                        <div class="alert alert-success py-2 small">@_privacyMessage</div>
+                    }
+
+                    <div class="mb-3 small">
+                        <div>
+                            <strong>Zaakceptowany regulamin:</strong>
+                            @(_consents.AcceptedTermsVersion ?? "brak")
+                            <span class="text-muted">(aktualna: @_consents.CurrentTermsVersion)</span>
+                        </div>
+                        <div>
+                            <strong>Polityka prywatności:</strong>
+                            @(_consents.AcceptedPrivacyPolicyVersion ?? "brak")
+                            <span class="text-muted">(aktualna: @_consents.CurrentPrivacyPolicyVersion)</span>
+                        </div>
+                    </div>
+
+                    @if (_consents.AcceptedTermsVersion != _consents.CurrentTermsVersion
+                         || _consents.AcceptedPrivacyPolicyVersion != _consents.CurrentPrivacyPolicyVersion)
+                    {
+                        <div class="alert alert-warning py-2 small">
+                            Pojawiła się nowa wersja regulaminu lub polityki prywatności.
+                            <div class="mt-2">
+                                <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="AcceptTermsAsync">
+                                    Zaakceptuj aktualną wersję
+                                </button>
+                            </div>
+                        </div>
+                    }
+
+                    <div class="pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="fw-semibold small">Zgoda marketingowa</div>
+                            <div class="text-muted small">
+                                Status: @(_consents.MarketingConsent ? "wyrażona" : "wycofana")
+                            </div>
+                        </div>
+                        <button type="button"
+                                class="btn btn-sm @(_consents.MarketingConsent ? "btn-outline-secondary" : "btn-primary")"
+                                disabled="@_busy"
+                                @onclick="() => ToggleMarketingConsentAsync(!_consents.MarketingConsent)">
+                            @(_consents.MarketingConsent ? "Wycofaj zgodę" : "Wyraź zgodę")
+                        </button>
+                    </div>
+                </div>
+
+                @if (_consents.History.Count > 0)
+                {
+                    <div class="card overflow-hidden">
+                        <div class="card-header">Historia zgód</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Rodzaj</th>
+                                        <th>Decyzja</th>
+                                        <th>Wersja</th>
+                                        <th>Data</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var entry in _consents.History)
+                                    {
+                                        <tr>
+                                            <td class="small">@FormatConsentType(entry.Type)</td>
+                                            <td class="small">
+                                                <span class="badge @(entry.Granted ? "text-bg-success" : "text-bg-secondary")">
+                                                    @(entry.Granted ? "Zgoda" : "Wycofano")
+                                                </span>
+                                            </td>
+                                            <td class="small font-monospace">@(entry.DocumentVersion ?? "—")</td>
+                                            <td class="small text-nowrap">@Format.Date(entry.RecordedAt)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="col-lg-6">
+                <div class="card p-4 mb-3">
+                    <h2 class="h5 mb-2">Eksport danych (RODO)</h2>
+                    <p class="text-muted small">
+                        Pobierz kopię swoich danych osobowych, zgód, aktywnych sesji oraz historii zdarzeń bezpieczeństwa w formacie JSON.
+                    </p>
+                    <div>
+                        <button type="button" class="btn btn-outline-primary" disabled="@_busy" @onclick="ExportDataAsync">
+                            Pobierz moje dane (JSON)
+                        </button>
+                    </div>
+                </div>
+
+                <div class="card p-4 border-danger">
+                    <h2 class="h5 text-danger mb-2">Usunięcie konta (RODO)</h2>
+                    <p class="text-muted small">
+                        Usunięcie konta jest nieodwracalne: Twoje dane osobowe zostaną skasowane, a wszystkie sesje wylogowane.
+                    </p>
+
+                    <EditForm Model="_deleteAccountForm" OnValidSubmit="DeleteAccountAsync">
+                        <DataAnnotationsValidator />
+                        <div class="mb-3">
+                            <label for="deleteAccountPassword" class="form-label">Potwierdź aktualnym hasłem</label>
+                            <div class="password-field">
+                                <InputText id="deleteAccountPassword"
+                                           type="password"
+                                           @bind-Value="_deleteAccountForm.Password"
+                                           class="form-control"
+                                           autocomplete="current-password" />
+                                <PasswordToggleButton />
+                            </div>
+                            <ValidationMessage For="() => _deleteAccountForm.Password" />
+                        </div>
+                        <button type="submit" class="btn btn-danger" disabled="@_busy">Usuń moje konto</button>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    }
+}
 
 <ConfirmDialog @ref="_dialog" />
 
@@ -509,7 +638,6 @@ else if (_tab == "sessions")
     private bool _busy;
     private ApiError? _error;
     private UiPrefs _ui = new("light", "light", "left", "comfortable", "indigo");
-    private string? _uiMessage;
 
     private UserProfileDto? _profile;
     private ProfileForm _profileForm = new();
@@ -540,6 +668,14 @@ else if (_tab == "sessions")
     private IReadOnlyList<SessionDto>? _sessions;
     private PagedResponse<SecurityEventDto>? _events;
 
+    private ConsentsDto? _consents;
+    private readonly ConfirmPasswordForm _deleteAccountForm = new();
+    private ApiError? _privacyError;
+    private string? _privacyMessage;
+
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? InitialTab { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         try
@@ -549,13 +685,17 @@ else if (_tab == "sessions")
         catch (Exception ex) when (ex is JSException or InvalidOperationException)
         {
         }
+
+        if (InitialTab is "appearance" or "account" or "security" or "sessions" or "privacy")
+        {
+            await SelectTabAsync(InitialTab);
+        }
     }
 
     private async Task SelectTabAsync(string tab)
     {
         _tab = tab;
         _error = null;
-        _uiMessage = null;
 
         if (tab == "account" && _profile is null)
         {
@@ -569,32 +709,17 @@ else if (_tab == "sessions")
         {
             await LoadSessionsAndEventsAsync(1);
         }
+        else if (tab == "privacy" && _consents is null)
+        {
+            await LoadConsentsAsync();
+        }
     }
 
     private async Task SetThemeAsync(string theme) => _ui = await JS.InvokeAsync<UiPrefs>("shopUi.setTheme", theme);
 
-    private async Task SetSidebarPositionAsync(string pos) => _ui = await JS.InvokeAsync<UiPrefs>("shopUi.setSidebarPosition", pos);
-
     private async Task SetDensityAsync(string density) => _ui = await JS.InvokeAsync<UiPrefs>("shopUi.setDensity", density);
 
     private async Task SetAccentAsync(string accent) => _ui = await JS.InvokeAsync<UiPrefs>("shopUi.setAccent", accent);
-
-    private async Task ClearSavedFiltersAsync()
-    {
-        if (_dialog is null || !await _dialog.ConfirmAsync(
-                "Wyczyścić zapisane filtry?",
-                "Wszystkie zapamiętane filtry, wyszukiwania i sortowania na listach wrócą do ustawień domyślnych.",
-                confirmText: "Wyczyść filtry",
-                tone: DialogTone.Warning))
-        {
-            return;
-        }
-
-        var count = await JS.InvokeAsync<int>("shopUi.clearSavedFilters");
-        _uiMessage = count > 0
-            ? $"Wyczyszczono zapisane filtry ({count})."
-            : "Brak zapisanych filtrów do wyczyszczenia.";
-    }
 
     private async Task LoadProfileAsync()
     {
@@ -906,6 +1031,126 @@ else if (_tab == "sessions")
         "SessionRevoked" => "Wylogowanie sesji",
         "AllSessionsRevoked" => "Wylogowanie wszystkich sesji",
         "RefreshTokenReuseDetected" => "Wykryto ponowne użycie tokenu",
+        _ => type
+    };
+
+    private async Task LoadConsentsAsync()
+    {
+        var result = await AccountApi.GetConsentsAsync();
+        _error = result.Error;
+        _consents = result.IsSuccess ? result.Value : null;
+    }
+
+    private async Task ToggleMarketingConsentAsync(bool granted)
+    {
+        _privacyError = null;
+        _privacyMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.UpdateMarketingConsentAsync(granted);
+            if (result.IsSuccess)
+            {
+                _consents = result.Value;
+                _privacyMessage = granted ? "Zgoda marketingowa została wyrażona." : "Zgoda marketingowa została wycofana.";
+            }
+            else
+            {
+                _privacyError = result.Error;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task AcceptTermsAsync()
+    {
+        _privacyError = null;
+        _privacyMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.AcceptTermsAsync();
+            if (result.IsSuccess)
+            {
+                _consents = result.Value;
+                _privacyMessage = "Zaakceptowano aktualną wersję dokumentów.";
+            }
+            else
+            {
+                _privacyError = result.Error;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ExportDataAsync()
+    {
+        _privacyError = null;
+        _privacyMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.ExportDataJsonAsync();
+            if (result.IsSuccess)
+            {
+                await JS.InvokeVoidAsync("shopUi.downloadFile", result.Value.FileName, result.Value.Json, "application/json;charset=utf-8");
+                _privacyMessage = "Pobrano plik z Twoimi danymi.";
+            }
+            else
+            {
+                _privacyError = result.Error;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAccountAsync()
+    {
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Czy na pewno usunąć konto?",
+                "Ta operacja jest nieodwracalna. Twoje dane osobowe zostaną skasowane.",
+                confirmText: "Usuń konto na stałe",
+                tone: DialogTone.Danger))
+        {
+            return;
+        }
+
+        _privacyError = null;
+        _privacyMessage = null;
+        _busy = true;
+        try
+        {
+            var result = await AccountApi.DeleteAccountAsync(_deleteAccountForm.Password);
+            _deleteAccountForm.Password = string.Empty;
+
+            if (result.IsSuccess)
+            {
+                Navigation.NavigateTo("/?accountDeleted=1", forceLoad: true);
+                return;
+            }
+
+            _privacyError = result.Error;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string FormatConsentType(string type) => type switch
+    {
+        "TermsOfService" => "Regulamin sklepu",
+        "PrivacyPolicy" => "Polityka prywatności",
+        "Marketing" => "Marketing",
         _ => type
     };
 

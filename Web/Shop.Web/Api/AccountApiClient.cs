@@ -79,6 +79,51 @@ public sealed class AccountApiClient(
         int page, int pageSize, CancellationToken ct = default) =>
         SendAsync<PagedResponse<SecurityEventDto>>(HttpMethod.Get, $"api/account/security-events?page={page}&pageSize={pageSize}", ct: ct);
 
+    public Task<ApiResult<ConsentsDto>> GetConsentsAsync(CancellationToken ct = default) =>
+        SendAsync<ConsentsDto>(HttpMethod.Get, "api/account/privacy/consents", ct: ct);
+
+    public Task<ApiResult<ConsentsDto>> UpdateMarketingConsentAsync(bool granted, CancellationToken ct = default) =>
+        SendAsync<ConsentsDto>(HttpMethod.Put, "api/account/privacy/consents/marketing", new { granted }, ct);
+
+    public Task<ApiResult<ConsentsDto>> AcceptTermsAsync(CancellationToken ct = default) =>
+        SendAsync<ConsentsDto>(HttpMethod.Post, "api/account/privacy/accept-terms", ct: ct);
+
+    public async Task<ApiResult<(string FileName, string Json)>> ExportDataJsonAsync(CancellationToken ct = default)
+    {
+        using var response = await SendRawAsync(HttpMethod.Get, "api/account/privacy/export", null, ct);
+        if (response is null)
+        {
+            return ApiError.SessionExpired;
+        }
+        if (!response.IsSuccessStatusCode)
+        {
+            var err = await ApiResult.ReadAsync(response, ct);
+            return err.Error!;
+        }
+
+        var fileName = response.Content.Headers.ContentDisposition?.FileNameStar
+                       ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
+                       ?? $"moje-dane-{DateTime.UtcNow:yyyyMMdd}.json";
+        var json = await response.Content.ReadAsStringAsync(ct);
+        return ApiResult<(string FileName, string Json)>.Success((fileName, json));
+    }
+
+    public async Task<ApiResult<MessageDto>> DeleteAccountAsync(string password, CancellationToken ct = default)
+    {
+        var result = await SendAsync<MessageDto>(HttpMethod.Post, "api/account/privacy/delete-account", new { password }, ct);
+        if (result.IsSuccess)
+        {
+            var user = (await authState.GetAuthenticationStateAsync()).User;
+            var sessionId = user.FindFirst(ShopClaims.SessionId)?.Value;
+            if (sessionId is not null)
+            {
+                tokenStore.Remove(sessionId);
+            }
+        }
+
+        return result;
+    }
+
     private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string uri, object? body = null, CancellationToken ct = default)
     {
         using var response = await SendRawAsync(method, uri, body, ct);

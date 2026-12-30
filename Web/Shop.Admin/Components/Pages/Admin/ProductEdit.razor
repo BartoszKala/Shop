@@ -1,0 +1,521 @@
+﻿@page "/admin/products/new"
+@page "/admin/products/{Id:guid}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>@Title</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="admin/categories">Kategorie</a></li>
+        @if (CurrentCategory is { } currentCategory)
+        {
+            <li class="breadcrumb-item"><a href="admin/categories/@currentCategory.Id/products">@currentCategory.Name</a></li>
+        }
+        <li class="breadcrumb-item active" aria-current="page">@Title</li>
+    </ol>
+</nav>
+
+<h1>@Title</h1>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_form is not null)
+{
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="col-lg-8">
+        <DataAnnotationsValidator />
+        <ServerValidation @ref="_serverValidation" />
+
+        <div class="mb-3">
+            <label for="name" class="form-label">Nazwa</label>
+            <InputText id="name" @bind-Value="_form.Name" class="form-control" />
+            <ValidationMessage For="() => _form.Name" />
+        </div>
+        <div class="mb-3">
+            <label for="category" class="form-label">Kategoria</label>
+            <InputSelect id="category" @bind-Value="_form.CategoryId" class="form-select">
+                <option value="">— wybierz —</option>
+                @foreach (var category in _categories)
+                {
+                    <option value="@category.Id">@category.Name</option>
+                }
+            </InputSelect>
+            <ValidationMessage For="() => _form.CategoryId" />
+        </div>
+        <div class="row">
+            <div class="col-sm-6 mb-3">
+                <label for="price" class="form-label">Cena (zł)</label>
+                <InputNumber id="price" @bind-Value="_form.Price" class="form-control" step="0.01" min="0.01" />
+                <ValidationMessage For="() => _form.Price" />
+            </div>
+            <div class="col-sm-6 mb-3">
+                @if (_product is null)
+                {
+                    <label for="stock" class="form-label">Stan początkowy (szt.)</label>
+                    <InputNumber id="stock" @bind-Value="_form.Stock" class="form-control" min="0" />
+                    <ValidationMessage For="() => _form.Stock" />
+                }
+                else
+                {
+                    @* Stan zmienia się tylko korektą o różnicę (niżej) – zapis formularza nie nadpisze zamówień z czasu edycji *@
+                    <span class="form-label d-block">Stan magazynowy</span>
+                    <p class="form-control-plaintext">@_product.Stock szt.</p>
+                }
+            </div>
+        </div>
+        <div class="mb-3">
+            <label for="description" class="form-label">Opis</label>
+            <InputTextArea id="description" @bind-Value="_form.Description" class="form-control" rows="5" />
+            <ValidationMessage For="() => _form.Description" />
+        </div>
+        <fieldset class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>Zdjęcia produktu</span>
+                <span class="badge text-bg-secondary">@_form.ImageUrls.Count / @MaxProductImages</span>
+            </div>
+            <div class="card-body">
+                <div class="admin-dropzone mb-3 @(_uploading || _form.ImageUrls.Count >= MaxProductImages ? "is-disabled" : null)" data-image-paste-zone>
+                    <InputFile id="productImagesUpload"
+                               multiple
+                               accept="image/jpeg,image/png,image/webp,image/gif"
+                               OnChange="UploadImagesAsync"
+                               class="admin-dropzone-input"
+                               disabled="@(_uploading || _form.ImageUrls.Count >= MaxProductImages)" />
+                    <div class="admin-dropzone-content">
+                        @if (_uploading)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                            <strong>Wgrywanie zdjęć…</strong>
+                        }
+                        else if (_form.ImageUrls.Count >= MaxProductImages)
+                        {
+                            <strong>Osiągnięto limit @MaxProductImages zdjęć</strong>
+                            <div class="small text-muted">Usuń wybrane zdjęcie, aby dodać nowe.</div>
+                        }
+                        else
+                        {
+                            <strong>Przeciągnij zdjęcia tutaj lub kliknij, aby wybrać z komputera</strong>
+                            <div class="small text-muted mt-1">
+                                Możesz też nacisnąć <kbd>Ctrl</kbd>+<kbd>V</kbd>, aby wkleić zrzut ekranu lub obrazek ze schowka (JPG, PNG, WebP, GIF, maks. 5 MB).
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="input-group mb-2">
+                    <input id="newImageUrl"
+                           type="text"
+                           class="form-control"
+                           data-url-input
+                           placeholder="Wklej adres URL (https://… lub /images/products/…)"
+                           aria-label="Adres URL zdjęcia"
+                           @bind="_newImageUrl"
+                           @bind:event="oninput"
+                           disabled="@(_uploading || _form.ImageUrls.Count >= MaxProductImages)" />
+                    <button type="button"
+                            class="btn btn-outline-primary"
+                            data-url-add-btn
+                            disabled="@(_uploading || string.IsNullOrWhiteSpace(_newImageUrl) || _form.ImageUrls.Count >= MaxProductImages)"
+                            @onclick="AddImageUrl">
+                        Dodaj URL
+                    </button>
+                </div>
+
+                @if (_uploadError is not null)
+                {
+                    <div class="alert alert-danger py-2 small mb-3">@_uploadError</div>
+                }
+
+                <ValidationMessage For="() => _form.ImageUrl" />
+
+                @if (_form.ImageUrls.Count == 0)
+                {
+                    <div class="text-muted small py-3 text-center border border-dashed rounded">
+                        Brak zdjęć — produkt użyje obrazka zastępczego w sklepie.
+                    </div>
+                }
+                else
+                {
+                    <div class="admin-gallery-grid mt-3">
+                        @for (var i = 0; i < _form.ImageUrls.Count; i++)
+                        {
+                            var idx = i;
+                            var imgUrl = _form.ImageUrls[idx];
+                            <div class="admin-gallery-card">
+                                <div class="admin-gallery-media">
+                                    <AdminProductImage ImageUrl="@imgUrl" Alt="@($"{_form.Name} – zdjęcie {idx + 1}")" CssClass="admin-gallery-img" />
+                                    @if (idx == 0)
+                                    {
+                                        <span class="badge text-bg-primary admin-gallery-badge">Główne</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge text-bg-dark admin-gallery-badge">#@(idx + 1)</span>
+                                    }
+                                </div>
+                                <div class="admin-gallery-actions">
+                                    @if (idx > 0)
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-primary w-100 mb-1"
+                                                @onclick="() => SetPrimaryImage(idx)">
+                                            Ustaw główne
+                                        </button>
+                                    }
+                                    <div class="d-flex gap-1">
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-secondary flex-fill"
+                                                title="Przesuń w lewo"
+                                                disabled="@(idx == 0)"
+                                                @onclick="() => MoveImage(idx, -1)">
+                                            &larr;
+                                        </button>
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-secondary flex-fill"
+                                                title="Przesuń w prawo"
+                                                disabled="@(idx == _form.ImageUrls.Count - 1)"
+                                                @onclick="() => MoveImage(idx, 1)">
+                                            &rarr;
+                                        </button>
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-danger flex-fill"
+                                                title="Usuń zdjęcie"
+                                                @onclick="() => RemoveImage(idx)">
+                                            Usuń
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </fieldset>
+        <div class="form-check mb-3">
+            <InputCheckbox id="active" @bind-Value="_form.IsActive" class="form-check-input" />
+            <label for="active" class="form-check-label">Widoczny w sklepie</label>
+        </div>
+
+        <fieldset class="card mb-3">
+            <div class="card-header">Promocja</div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label for="promotionType" class="form-label">Rodzaj promocji</label>
+                    <InputSelect id="promotionType" @bind-Value="_form.PromotionType" class="form-select">
+                        <option value="@PromotionType.None">Brak promocji</option>
+                        <option value="@PromotionType.TimeLimited">Promocja czasowa (% w terminie)</option>
+                        <option value="@PromotionType.PromoCode">Promocja na kod rabatowy</option>
+                    </InputSelect>
+                    <ValidationMessage For="() => _form.PromotionType" />
+                </div>
+
+                @if (_form.PromotionType != PromotionType.None)
+                {
+                    <div class="row">
+                        <div class="col-sm-4 mb-3">
+                            <label for="promotionDiscount" class="form-label">Rabat (%)</label>
+                            <InputNumber id="promotionDiscount" @bind-Value="_form.PromotionDiscountPercent" class="form-control" min="1" max="99" placeholder="np. 20" />
+                            @if (_form.Price is > 0 && _form.PromotionDiscountPercent is >= 1 and <= 99)
+                            {
+                                var preview = Math.Max(0.01m, decimal.Round(_form.Price.Value * (100 - _form.PromotionDiscountPercent.Value) / 100m, 2, MidpointRounding.AwayFromZero));
+                                <div class="form-text">Cena po rabacie: <strong>@Format.Price(preview)</strong></div>
+                            }
+                            <ValidationMessage For="() => _form.PromotionDiscountPercent" />
+                        </div>
+
+                        @if (_form.PromotionType == PromotionType.PromoCode)
+                        {
+                            <div class="col-sm-8 mb-3">
+                                <label for="promotionCode" class="form-label">Kod promocyjny</label>
+                                <InputText id="promotionCode" @bind-Value="_form.PromotionCode" class="form-control text-uppercase font-monospace" placeholder="np. LATO20" />
+                                <div class="form-text">3–50 znaków (litery A–Z, cyfry, - lub _).</div>
+                                <ValidationMessage For="() => _form.PromotionCode" />
+                            </div>
+                        }
+                    </div>
+
+                    <div class="row">
+                        <div class="col-sm-6 mb-3">
+                            <label for="promotionStartsAt" class="form-label">Obowiązuje od</label>
+                            <input id="promotionStartsAt" type="datetime-local" class="form-control" @bind="_form.PromotionStartsAt" />
+                            <ValidationMessage For="() => _form.PromotionStartsAt" />
+                        </div>
+                        <div class="col-sm-6 mb-3">
+                            <label for="promotionEndsAt" class="form-label">Obowiązuje do</label>
+                            <input id="promotionEndsAt" type="datetime-local" class="form-control" @bind="_form.PromotionEndsAt" />
+                            <ValidationMessage For="() => _form.PromotionEndsAt" />
+                        </div>
+                    </div>
+
+                    <div class="form-text">
+                        @( _form.PromotionType == PromotionType.TimeLimited
+                            ? "Dla promocji czasowej wymagane jest podanie daty rozpoczęcia i zakończenia."
+                            : "Dla kodu rabatowego daty obowiązywania są opcjonalne." )
+                    </div>
+                }
+            </div>
+        </fieldset>
+
+        @if (_product is not null)
+        {
+            <p class="text-muted small">Dodano @Format.Date(_product.CreatedAt), ostatnia zmiana @Format.Date(_product.UpdatedAt).</p>
+        }
+
+        <button type="submit" class="btn btn-primary" disabled="@_saving">Zapisz</button>
+        <a class="btn btn-link" href="@BackUrl">Anuluj</a>
+    </EditForm>
+}
+
+@if (_product is not null)
+{
+    <section class="col-lg-8 mt-4 pt-3 border-top">
+        <h2 class="h5">Korekta stanu magazynowego</h2>
+        <p class="text-muted small">
+            Wpisz różnicę: dodatnią po dostawie (np. 10), ujemną po inwentaryzacji lub uszkodzeniu (np. −2).
+            Zamówienia złożone w międzyczasie zostaną zachowane.
+        </p>
+
+        <ApiErrorAlert Error="_stockError" />
+        @if (_stockMessage is not null)
+        {
+            <p class="alert alert-success py-2">@_stockMessage</p>
+        }
+
+        <EditForm Model="_stockForm" OnValidSubmit="AdjustStockAsync" class="row g-2 align-items-start">
+            <DataAnnotationsValidator />
+            <ServerValidation @ref="_stockValidation" />
+            <div class="col-sm-4">
+                <label for="delta" class="visually-hidden">Zmiana stanu (szt.)</label>
+                <InputNumber id="delta" @bind-Value="_stockForm.Delta" class="form-control" placeholder="np. 10 lub -2" />
+                <ValidationMessage For="() => _stockForm.Delta" />
+            </div>
+            <div class="col-sm-auto">
+                <button type="submit" class="btn btn-outline-primary" disabled="@_saving">Zmień stan</button>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    private const int MaxProductImages = 10;
+    private const long MaxUploadSizeBytes = 5 * 1024 * 1024;
+
+    private ProductForm? _form;
+    private ProductDto? _product;
+    private IReadOnlyList<CategoryDto> _categories = [];
+    private ApiError? _error;
+    private bool _saving;
+    private bool _uploading;
+    private string? _uploadError;
+    private string _newImageUrl = string.Empty;
+    private ServerValidation? _serverValidation;
+    private readonly StockAdjustmentForm _stockForm = new();
+    private ServerValidation? _stockValidation;
+    private ApiError? _stockError;
+    private string? _stockMessage;
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    [SupplyParameterFromQuery(Name = "categoryId")]
+    public Guid? PreselectedCategoryId { get; set; }
+
+    private string Title => Id is null ? "Nowy produkt" : "Edycja produktu";
+    private Guid? ReturnCategoryId => _form?.CategoryId ?? PreselectedCategoryId;
+    private CategoryDto? CurrentCategory => ReturnCategoryId is { } cid ? _categories.FirstOrDefault(c => c.Id == cid) : null;
+    private string BackUrl => ReturnCategoryId is { } cid ? $"admin/categories/{cid}/products" : "admin/categories";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var categories = await Api.GetCategoriesAsync();
+        if (!categories.IsSuccess)
+        {
+            _error = categories.Error;
+            return;
+        }
+        _categories = categories.Value;
+
+        if (Id is not { } id)
+        {
+            _form = new ProductForm { CategoryId = PreselectedCategoryId };
+            return;
+        }
+
+        var product = await Api.GetProductAsync(id);
+        if (product.IsSuccess)
+        {
+            _product = product.Value;
+            _form = ProductForm.From(product.Value);
+        }
+        else
+        {
+            _error = product.Error;
+        }
+    }
+
+    private async Task UploadImagesAsync(InputFileChangeEventArgs e)
+    {
+        if (_form is null) return;
+
+        _uploadError = null;
+        var remaining = MaxProductImages - _form.ImageUrls.Count;
+        if (remaining <= 0)
+        {
+            _uploadError = $"Produkt może mieć najwyżej {MaxProductImages} zdjęć.";
+            return;
+        }
+
+        _uploading = true;
+        var errors = new List<string>();
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(remaining))
+            {
+                if (file.Size <= 0 || file.Size > MaxUploadSizeBytes)
+                {
+                    errors.Add($"{file.Name}: przekroczono limit 5 MB.");
+                    continue;
+                }
+
+                await using var stream = file.OpenReadStream(MaxUploadSizeBytes);
+                var result = await Api.UploadProductImageAsync(stream, file.Name, file.ContentType);
+                if (result.IsSuccess)
+                {
+                    if (!_form.ImageUrls.Contains(result.Value.Url, StringComparer.Ordinal))
+                    {
+                        _form.ImageUrls.Add(result.Value.Url);
+                        SyncPrimaryImageUrl();
+                    }
+                }
+                else
+                {
+                    errors.Add($"{file.Name}: {result.Error.Message}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errors.Add($"Nie udało się wgrać pliku: {ex.Message}");
+        }
+        finally
+        {
+            _uploading = false;
+        }
+
+        if (errors.Count > 0)
+        {
+            _uploadError = string.Join(" ", errors);
+        }
+    }
+
+    private void AddImageUrl()
+    {
+        if (_form is null) return;
+
+        _uploadError = null;
+        var url = _newImageUrl.Trim();
+        if (string.IsNullOrEmpty(url)) return;
+
+        if (_form.ImageUrls.Count >= MaxProductImages)
+        {
+            _uploadError = $"Produkt może mieć najwyżej {MaxProductImages} zdjęć.";
+            return;
+        }
+
+        var isRelative = url.StartsWith('/') && !url.StartsWith("//") && !url.Contains('\\') && !url.Contains("..");
+        var isAbsolute = Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+        if ((!isRelative && !isAbsolute) || url.Length > 500)
+        {
+            _uploadError = "Podaj poprawny adres URL (https://…, http://… lub /images/…).";
+            return;
+        }
+
+        if (!_form.ImageUrls.Contains(url, StringComparer.Ordinal))
+        {
+            _form.ImageUrls.Add(url);
+            SyncPrimaryImageUrl();
+        }
+
+        _newImageUrl = string.Empty;
+    }
+
+    private void SetPrimaryImage(int index)
+    {
+        if (_form is null || index <= 0 || index >= _form.ImageUrls.Count) return;
+        var url = _form.ImageUrls[index];
+        _form.ImageUrls.RemoveAt(index);
+        _form.ImageUrls.Insert(0, url);
+        SyncPrimaryImageUrl();
+    }
+
+    private void MoveImage(int index, int direction)
+    {
+        if (_form is null) return;
+        var target = index + direction;
+        if (target < 0 || target >= _form.ImageUrls.Count) return;
+        (_form.ImageUrls[index], _form.ImageUrls[target]) = (_form.ImageUrls[target], _form.ImageUrls[index]);
+        SyncPrimaryImageUrl();
+    }
+
+    private void RemoveImage(int index)
+    {
+        if (_form is null || index < 0 || index >= _form.ImageUrls.Count) return;
+        _form.ImageUrls.RemoveAt(index);
+        SyncPrimaryImageUrl();
+    }
+
+    private void SyncPrimaryImageUrl()
+    {
+        if (_form is not null)
+        {
+            _form.ImageUrl = _form.ImageUrls.FirstOrDefault();
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        SyncPrimaryImageUrl();
+        _saving = true;
+        _error = null;
+        var result = Id is { } id
+            ? await Api.UpdateProductAsync(id, _form!)
+            : await Api.CreateProductAsync(_form!);
+        _saving = false;
+
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo(BackUrl);
+            return;
+        }
+
+        _error = result.Error;
+        _serverValidation?.Display(result.Error);
+    }
+
+    private async Task AdjustStockAsync()
+    {
+        _stockError = null;
+        _stockMessage = null;
+        if (_stockForm.Delta is not { } delta || delta == 0)
+        {
+            _stockError = new ApiError(StatusCodes.Status400BadRequest, null, "Korekta musi być różna od zera.", new Dictionary<string, string[]>());
+            return;
+        }
+
+        _saving = true;
+        var result = await Api.AdjustStockAsync(_product!.Id, delta);
+        _saving = false;
+
+        if (result.IsSuccess)
+        {
+            _product = result.Value;
+            _stockMessage = $"Stan zmieniony o {delta:+#;-#} szt. Aktualnie: {result.Value.Stock} szt.";
+            _stockForm.Delta = null;
+            return;
+        }
+
+        _stockError = result.Error;
+        _stockValidation?.Display(result.Error);
+    }
+}

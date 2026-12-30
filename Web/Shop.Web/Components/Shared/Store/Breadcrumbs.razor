@@ -1,0 +1,29 @@
+@if (Items.Count > 0)
+{
+    <nav aria-label="Ścieżka nawigacji" class="mb-4">
+        <ol class="breadcrumb mb-0 text-uppercase" style="font-size: 0.68rem; letter-spacing: 0.12em;">
+            @for (var i = 0; i < Items.Count; i++)
+            {
+                var item = Items[i];
+                var isLast = i == Items.Count - 1 || string.IsNullOrWhiteSpace(item.Href);
+                if (isLast)
+                {
+                    <li class="breadcrumb-item active" aria-current="page">@item.Label</li>
+                }
+                else
+                {
+                    <li class="breadcrumb-item">
+                        <a href="@item.Href" class="text-decoration-none text-muted">@item.Label</a>
+                    </li>
+                }
+            }
+        </ol>
+    </nav>
+}
+
+@code {
+    public sealed record Crumb(string Label, string? Href = null);
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Crumb> Items { get; set; } = [];
+}

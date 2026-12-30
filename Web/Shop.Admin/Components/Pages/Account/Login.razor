@@ -1,0 +1,199 @@
+@page "/account/login"
+@attribute [AllowAnonymous]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject IdentityApiClient IdentityApi
+@inject TokenStore TokenStore
+@inject NavigationManager Navigation
+
+@* Statyczne SSR: logowanie musi ustawić cookie i zweryfikować rolę Admin zanim utworzy sesję *@
+
+<PageTitle>Logowanie – Panel administratora</PageTitle>
+
+<div class="row justify-content-center py-4">
+    <div class="col-md-6 col-lg-5 col-xl-4">
+        <div class="card p-4">
+            <h1 class="h3 mb-1">Panel administratora</h1>
+            <p class="text-muted small mb-4">Zaloguj się kontem administratora, aby zarządzać sklepem.</p>
+
+            <ApiErrorAlert Error="_error" />
+
+            @if (TwoFactor.TwoFactorToken is null)
+            {
+                <EditForm Model="Input" FormName="admin-login" OnValidSubmit="LoginAsync" method="post">
+                    <DataAnnotationsValidator />
+                    <div class="mb-3">
+                        <label for="email" class="form-label">E-mail</label>
+                        <InputText id="email" @bind-Value="Input.Email" class="form-control" autocomplete="username" />
+                        <ValidationMessage For="() => Input.Email" />
+                    </div>
+                    <div class="mb-3">
+                        <label for="password" class="form-label">Hasło</label>
+                        <div class="password-field">
+                            <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control" autocomplete="current-password" />
+                            <PasswordToggleButton />
+                        </div>
+                        <ValidationMessage For="() => Input.Password" />
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Zaloguj się</button>
+                </EditForm>
+            }
+            else
+            {
+                <EditForm Model="TwoFactor" FormName="admin-login-2fa" OnValidSubmit="LoginWithTwoFactorAsync" method="post">
+                    <DataAnnotationsValidator />
+                    <input type="hidden" name="TwoFactor.TwoFactorToken" value="@TwoFactor.TwoFactorToken" />
+                    <p>Wpisz kod z aplikacji uwierzytelniającej.</p>
+                    <div class="mb-3">
+                        <label for="code" class="form-label">Kod</label>
+                        <InputText id="code" @bind-Value="TwoFactor.Code" class="form-control" autocomplete="one-time-code" inputmode="numeric" />
+                        <ValidationMessage For="() => TwoFactor.Code" />
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Potwierdź</button>
+                </EditForm>
+
+                <details class="mt-3 pt-3 border-top">
+                    <summary class="small text-muted" style="cursor: pointer;">Nie masz dostępu do aplikacji? Użyj kodu zapasowego</summary>
+                    <EditForm Model="Recovery" FormName="admin-login-recovery" OnValidSubmit="LoginWithRecoveryCodeAsync" method="post" class="mt-3">
+                        <DataAnnotationsValidator />
+                        <input type="hidden" name="Recovery.TwoFactorToken" value="@TwoFactor.TwoFactorToken" />
+                        <div class="mb-3">
+                            <label for="recoveryCode" class="form-label">Kod zapasowy</label>
+                            <InputText id="recoveryCode" @bind-Value="Recovery.RecoveryCode" class="form-control font-monospace" autocomplete="off" />
+                            <ValidationMessage For="() => Recovery.RecoveryCode" />
+                        </div>
+                        <button type="submit" class="btn btn-outline-primary w-100">Zaloguj kodem zapasowym</button>
+                    </EditForm>
+                </details>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private static readonly TimeSpan MaxCookieLifetime = TimeSpan.FromHours(8);
+
+    private ApiError? _error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromForm(FormName = "admin-login")]
+    private LoginModel Input { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "admin-login-2fa")]
+    private TwoFactorModel TwoFactor { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "admin-login-recovery")]
+    private RecoveryModel Recovery { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new LoginModel();
+        TwoFactor ??= new TwoFactorModel();
+        Recovery ??= new RecoveryModel();
+        TwoFactor.TwoFactorToken ??= Recovery.TwoFactorToken;
+    }
+
+    private async Task LoginAsync()
+    {
+        var result = await IdentityApi.LoginAsync(Input.Email, Input.Password, ClientInfo.From(HttpContext), HttpContext.RequestAborted);
+        await HandleAsync(result);
+    }
+
+    private async Task LoginWithTwoFactorAsync()
+    {
+        var result = await IdentityApi.LoginWithTwoFactorAsync(
+            TwoFactor.TwoFactorToken!, TwoFactor.Code, ClientInfo.From(HttpContext), HttpContext.RequestAborted);
+        await HandleAsync(result);
+    }
+
+    private async Task LoginWithRecoveryCodeAsync()
+    {
+        var result = await IdentityApi.LoginWithRecoveryCodeAsync(
+            Recovery.TwoFactorToken!, Recovery.RecoveryCode, ClientInfo.From(HttpContext), HttpContext.RequestAborted);
+        await HandleAsync(result);
+    }
+
+    private async Task HandleAsync(ApiResult<LoginResult> result)
+    {
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            Input.Password = string.Empty;
+            return;
+        }
+        if (result.Value is { RequiresTwoFactor: true, TwoFactorToken: { } twoFactorToken })
+        {
+            TwoFactor = new TwoFactorModel { TwoFactorToken = twoFactorToken };
+            return;
+        }
+
+        var tokens = result.Value.Tokens!;
+        var principal = ShopClaims.CreatePrincipal(tokens.AccessToken);
+        var client = ClientInfo.From(HttpContext);
+
+        // Twarda bramka roli: konto bez roli Admin nie dostaje cookie i ma natychmiast unieważnianą sesję w IdentityService
+        if (!principal.IsInRole(ShopClaims.AdminRole))
+        {
+            await IdentityApi.LogoutAsync(tokens.RefreshToken, client, HttpContext.RequestAborted);
+            _error = new ApiError(
+                StatusCodes.Status403Forbidden,
+                "admin.role_required",
+                "To konto nie ma uprawnień administratora. Zaloguj się w sklepie dla klientów.",
+                new Dictionary<string, string[]>());
+            Input.Password = string.Empty;
+            return;
+        }
+
+        TokenStore.Set(principal.FindFirst(ShopClaims.SessionId)!.Value, tokens, client);
+
+        var maxExpiry = DateTimeOffset.UtcNow.Add(MaxCookieLifetime);
+        var expiresUtc = tokens.RefreshTokenExpiresAt < maxExpiry ? tokens.RefreshTokenExpiresAt : maxExpiry;
+
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, new AuthenticationProperties
+        {
+            IsPersistent = true,
+            ExpiresUtc = expiresUtc
+        });
+
+        Navigation.NavigateTo(SafeReturnUrl());
+    }
+
+    private string SafeReturnUrl() =>
+        ReturnUrl is { Length: > 0 } url && url.StartsWith('/') && !url.StartsWith("//") && !url.StartsWith("/\\")
+            ? url
+            : "/";
+
+    private sealed class LoginModel
+    {
+        [Required(ErrorMessage = "Adres e-mail jest wymagany.")]
+        [EmailAddress(ErrorMessage = "Nieprawidłowy adres e-mail.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Hasło jest wymagane.")]
+        public string Password { get; set; } = string.Empty;
+    }
+
+    private sealed class TwoFactorModel
+    {
+        public string? TwoFactorToken { get; set; }
+
+        [Required(ErrorMessage = "Kod jest wymagany.")]
+        [RegularExpression(@"^[0-9\s-]{6,9}$", ErrorMessage = "Kod musi składać się z 6 cyfr.")]
+        public string Code { get; set; } = string.Empty;
+    }
+
+    private sealed class RecoveryModel
+    {
+        public string? TwoFactorToken { get; set; }
+
+        [Required(ErrorMessage = "Kod zapasowy jest wymagany.")]
+        [MaxLength(32)]
+        public string RecoveryCode { get; set; } = string.Empty;
+    }
+}

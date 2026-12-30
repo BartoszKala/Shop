@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pl">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <ResourcePreloader />
+    <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["Shop.Admin.styles.css"]" />
+    <ImportMap />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <script>
+        (function () {
+            var root = document.documentElement;
+            var mq = window.matchMedia('(prefers-color-scheme: dark)');
+
+            function applyTheme(mode) {
+                var effective = mode === 'system' ? (mq.matches ? 'dark' : 'light') : (mode === 'dark' ? 'dark' : 'light');
+                root.setAttribute('data-bs-theme', effective);
+                root.setAttribute('data-theme-pref', mode);
+            }
+
+            function applyAll() {
+                if (localStorage.getItem('shop.sidebar.collapsed') === 'true') {
+                    root.setAttribute('data-sidebar-collapsed', '');
+                } else {
+                    root.removeAttribute('data-sidebar-collapsed');
+                }
+
+                var theme = localStorage.getItem('shop.ui.theme') || 'light';
+                var pos = localStorage.getItem('shop.ui.sidebarPosition') || 'left';
+                var density = localStorage.getItem('shop.ui.density') || 'comfortable';
+                var accent = localStorage.getItem('shop.ui.accent') || 'indigo';
+
+                applyTheme(theme);
+                root.setAttribute('data-sidebar-position', pos === 'right' ? 'right' : 'left');
+                root.setAttribute('data-density', density === 'compact' ? 'compact' : 'comfortable');
+                root.setAttribute('data-accent', accent);
+            }
+
+            window.shopApplyUi = applyAll;
+            applyAll();
+            mq.addEventListener('change', function () {
+                if ((localStorage.getItem('shop.ui.theme') || 'light') === 'system') {
+                    applyTheme('system');
+                }
+            });
+
+            window.shopToggleSidebar = function () {
+                if (window.matchMedia('(max-width: 640.98px)').matches) {
+                    root.toggleAttribute('data-sidebar-open');
+                    return;
+                }
+                var collapsed = root.toggleAttribute('data-sidebar-collapsed');
+                localStorage.setItem('shop.sidebar.collapsed', collapsed ? 'true' : 'false');
+            };
+
+            window.shopUi = {
+                get: function () {
+                    return {
+                        theme: localStorage.getItem('shop.ui.theme') || 'light',
+                        effectiveTheme: root.getAttribute('data-bs-theme') || 'light',
+                        sidebarPosition: localStorage.getItem('shop.ui.sidebarPosition') || 'left',
+                        density: localStorage.getItem('shop.ui.density') || 'comfortable',
+                        accent: localStorage.getItem('shop.ui.accent') || 'indigo'
+                    };
+                },
+                setTheme: function (theme) {
+                    localStorage.setItem('shop.ui.theme', theme);
+                    applyTheme(theme);
+                    return window.shopUi.get();
+                },
+                toggleTheme: function () {
+                    var current = root.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light';
+                    return window.shopUi.setTheme(current === 'dark' ? 'light' : 'dark');
+                },
+                setSidebarPosition: function (pos) {
+                    var valid = pos === 'right' ? 'right' : 'left';
+                    localStorage.setItem('shop.ui.sidebarPosition', valid);
+                    root.setAttribute('data-sidebar-position', valid);
+                    return window.shopUi.get();
+                },
+                setDensity: function (density) {
+                    var valid = density === 'compact' ? 'compact' : 'comfortable';
+                    localStorage.setItem('shop.ui.density', valid);
+                    root.setAttribute('data-density', valid);
+                    return window.shopUi.get();
+                },
+                setAccent: function (accent) {
+                    localStorage.setItem('shop.ui.accent', accent);
+                    root.setAttribute('data-accent', accent);
+                    return window.shopUi.get();
+                },
+                clearSavedFilters: function () {
+                    var removed = 0;
+                    for (var i = localStorage.length - 1; i >= 0; i--) {
+                        var k = localStorage.key(i);
+                        if (k && k.indexOf('shop.admin.filters.') === 0) {
+                            localStorage.removeItem(k);
+                            removed++;
+                        }
+                    }
+                    return removed;
+                }
+            };
+
+            document.addEventListener('click', function (ev) {
+                var pwToggle = ev.target && ev.target.closest ? ev.target.closest('[data-password-toggle]') : null;
+                if (!pwToggle) return;
+                ev.preventDefault();
+                var wrap = pwToggle.closest('.password-field');
+                var input = wrap ? wrap.querySelector('input') : null;
+                if (!input) return;
+                var show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                pwToggle.classList.toggle('is-visible', show);
+                pwToggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+                var label = show ? 'Ukryj hasło' : 'Pokaż hasło';
+                pwToggle.setAttribute('aria-label', label);
+                pwToggle.setAttribute('title', label);
+            });
+
+            document.addEventListener('keydown', function (ev) {
+                if (ev.key !== 'Enter') return;
+                var target = ev.target;
+                if (!target || !target.matches || !target.matches('[data-url-input]')) return;
+                ev.preventDefault();
+                var group = target.closest('.input-group');
+                var btn = group ? group.querySelector('[data-url-add-btn]') : null;
+                if (btn && !btn.disabled) btn.click();
+            });
+
+            document.addEventListener('paste', function (ev) {
+                var zone = document.querySelector('[data-image-paste-zone]');
+                if (!zone) return;
+                var fileInput = zone.querySelector('input[type="file"]');
+                if (!fileInput || fileInput.disabled) return;
+                var items = ev.clipboardData && ev.clipboardData.items;
+                if (!items) return;
+
+                var files = [];
+                for (var i = 0; i < items.length; i++) {
+                    var item = items[i];
+                    if (item.kind === 'file' && item.type && item.type.indexOf('image/') === 0) {
+                        var f = item.getAsFile();
+                        if (f) {
+                            var ext = item.type === 'image/png' ? 'png'
+                                : item.type === 'image/webp' ? 'webp'
+                                : item.type === 'image/gif' ? 'gif'
+                                : 'jpg';
+                            files.push(new File([f], f.name && f.name.indexOf('.') >= 0 ? f.name : ('wklejony-' + Date.now() + '.' + ext), { type: item.type }));
+                        }
+                    }
+                }
+                if (files.length === 0) return;
+
+                ev.preventDefault();
+                var dt = new DataTransfer();
+                files.forEach(function (f) { dt.items.add(f); });
+                fileInput.files = dt.files;
+                fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+
+            document.addEventListener('dragover', function (ev) {
+                var zone = ev.target && ev.target.closest ? ev.target.closest('.admin-dropzone') : null;
+                if (zone && !zone.classList.contains('is-disabled')) {
+                    zone.classList.add('is-dragover');
+                }
+            });
+
+            document.addEventListener('dragleave', function (ev) {
+                var zone = ev.target && ev.target.closest ? ev.target.closest('.admin-dropzone') : null;
+                if (zone && !zone.contains(ev.relatedTarget)) {
+                    zone.classList.remove('is-dragover');
+                }
+            });
+
+            document.addEventListener('drop', function (ev) {
+                var zone = ev.target && ev.target.closest ? ev.target.closest('.admin-dropzone') : null;
+                if (zone) {
+                    zone.classList.remove('is-dragover');
+                }
+            });
+        })();
+    </script>
+    <HeadOutlet />
+</head>
+
+<body>
+    <Routes />
+    <ReconnectModal />
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script>
+        (function () {
+            var attached = false;
+            function attach() {
+                if (!attached && window.Blazor && window.shopApplyUi) {
+                    attached = true;
+                    window.Blazor.addEventListener('enhancedload', window.shopApplyUi);
+                }
+            }
+            attach();
+            document.addEventListener('DOMContentLoaded', attach);
+        })();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,123 @@
+@page "/zamowienie/potwierdzenie/{OrderId:guid}"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject CustomerOrdersApiClient OrdersApi
+
+<PageTitle>Potwierdzenie zamówienia – Sklep</PageTitle>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_loading)
+{
+    <div class="card p-4 placeholder-glow">
+        <span class="placeholder col-6 mb-3"></span>
+        <span class="placeholder col-10 mb-2"></span>
+        <span class="placeholder col-8"></span>
+    </div>
+}
+else if (_order is not null)
+{
+    <div class="card p-4 p-md-5 mb-4 border-success">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+            <div>
+                <span class="badge text-bg-success mb-2">Zamówienie przyjęte</span>
+                <h1 class="mb-1">Dziękujemy za zakupy!</h1>
+                <p class="text-muted mb-0">
+                    Numer Twojego zamówienia: <strong class="font-monospace">#@Format.OrderNumber(_order.Id)</strong>
+                    · Złożone: @Format.Date(_order.CreatedAt)
+                </p>
+            </div>
+            <span class="badge @Format.StatusBadge(_order.Status) fs-6">
+                @Format.StatusName(_order.Status)
+            </span>
+        </div>
+
+        <div class="row g-4 mt-2">
+            <div class="col-md-6">
+                <h2 class="h6 text-uppercase text-muted">Adres dostawy</h2>
+                <div class="small">
+                    <div class="fw-semibold">@_order.ShippingAddress.Recipient</div>
+                    <div>@_order.ShippingAddress.Street</div>
+                    <div>@_order.ShippingAddress.PostalCode @_order.ShippingAddress.City</div>
+                    <div>Tel.: @_order.ShippingAddress.Phone</div>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <h2 class="h6 text-uppercase text-muted">Podsumowanie kwot</h2>
+                <dl class="row small mb-0">
+                    <dt class="col-7 text-muted fw-normal">Suma częściowa</dt>
+                    <dd class="col-5 text-end">@Format.Price(_order.Subtotal)</dd>
+
+                    @if (_order.PromoDiscount > 0)
+                    {
+                        <dt class="col-7 text-success fw-normal">Rabat promocyjny</dt>
+                        <dd class="col-5 text-end text-success">&minus;@Format.Price(_order.PromoDiscount)</dd>
+                    }
+
+                    <dt class="col-7 pt-2 border-top fw-bold">Razem</dt>
+                    <dd class="col-5 pt-2 border-top text-end fw-bold fs-5">@Format.Price(_order.Total)</dd>
+                </dl>
+            </div>
+        </div>
+
+        <hr class="my-4" />
+
+        <h2 class="h6 text-uppercase text-muted mb-3">Zamówione produkty</h2>
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Produkt</th>
+                        <th class="text-end">Cena</th>
+                        <th class="text-end">Ilość</th>
+                        <th class="text-end">Wartość</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _order.Items)
+                    {
+                        <tr>
+                            <td>
+                                <a href="@($"produkt/{item.ProductId}")" class="text-decoration-none">@item.ProductName</a>
+                            </td>
+                            <td class="text-end text-nowrap">@Format.Price(item.UnitPrice)</td>
+                            <td class="text-end">@item.Quantity</td>
+                            <td class="text-end fw-semibold text-nowrap">@Format.Price(item.LineTotal)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mt-4">
+            <a href="@($"moje-zamowienia/{_order.Id}")" class="btn btn-primary">Szczegóły zamówienia</a>
+            <a href="moje-zamowienia" class="btn btn-outline-secondary">Moje zamówienia</a>
+            <a href="produkty" class="btn btn-outline-secondary">Kontynuuj zakupy</a>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private ApiError? _error;
+    private OrderDto? _order;
+
+    [Parameter]
+    public Guid OrderId { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await OrdersApi.GetMyOrderAsync(OrderId);
+        if (result.IsSuccess)
+        {
+            _order = result.Value;
+        }
+        else
+        {
+            _error = result.Error;
+        }
+
+        _loading = false;
+    }
+}

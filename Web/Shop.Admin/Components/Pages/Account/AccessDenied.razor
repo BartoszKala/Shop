@@ -1,0 +1,18 @@
+@page "/account/access-denied"
+@attribute [AllowAnonymous]
+
+<PageTitle>Brak dostępu – Panel administratora</PageTitle>
+
+<div class="row justify-content-center py-4">
+    <div class="col-md-7 col-lg-5">
+        <div class="card p-4">
+            <h1 class="h3 mb-2">Brak dostępu</h1>
+            <p class="text-muted mb-3">
+                Ten panel jest dostępny wyłącznie dla kont z rolą administratora.
+            </p>
+            <div class="d-flex gap-2">
+                <a class="btn btn-primary" href="account/login">Zaloguj się jako administrator</a>
+            </div>
+        </div>
+    </div>
+</div>

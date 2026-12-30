@@ -1,0 +1,106 @@
+@* Stronicowanie oparte na linkach <a href>, działające w statycznym SSR *@
+@if (TotalCount is null or > 0)
+{
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4">
+        <div class="text-muted small">
+            @if (TotalCount is > 0 && PageSize is > 0)
+            {
+                var start = (Page - 1) * PageSize.Value + 1;
+                var end = Math.Min(TotalCount.Value, Page * PageSize.Value);
+                <span>Wyświetlono <strong>@start–@end</strong> z <strong>@TotalCount</strong></span>
+            }
+            else if (TotalCount is > 0)
+            {
+                <span>Łącznie: <strong>@TotalCount</strong></span>
+            }
+        </div>
+
+        @if (TotalPages > 1)
+        {
+            <nav aria-label="Stronicowanie">
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item @(Page <= 1 ? "disabled" : null)">
+                        @if (Page <= 1)
+                        {
+                            <span class="page-link" aria-disabled="true">&lsaquo;</span>
+                        }
+                        else
+                        {
+                            <a class="page-link" href="@BuildHref(Page - 1)" aria-label="Poprzednia strona">&lsaquo;</a>
+                        }
+                    </li>
+
+                    @foreach (var token in BuildTokens())
+                    {
+                        if (token is null)
+                        {
+                            <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+                        }
+                        else
+                        {
+                            var pageNumber = token.Value;
+                            <li class="page-item @(pageNumber == Page ? "active" : null)">
+                                @if (pageNumber == Page)
+                                {
+                                    <span class="page-link" aria-current="page">@pageNumber</span>
+                                }
+                                else
+                                {
+                                    <a class="page-link" href="@BuildHref(pageNumber)">@pageNumber</a>
+                                }
+                            </li>
+                        }
+                    }
+
+                    <li class="page-item @(Page >= TotalPages ? "disabled" : null)">
+                        @if (Page >= TotalPages)
+                        {
+                            <span class="page-link" aria-disabled="true">&rsaquo;</span>
+                        }
+                        else
+                        {
+                            <a class="page-link" href="@BuildHref(Page + 1)" aria-label="Następna strona">&rsaquo;</a>
+                        }
+                    </li>
+                </ul>
+            </nav>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public int Page { get; set; }
+
+    [Parameter, EditorRequired]
+    public int TotalPages { get; set; }
+
+    [Parameter]
+    public int? TotalCount { get; set; }
+
+    [Parameter]
+    public int? PageSize { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<int, string> BuildHref { get; set; } = _ => "#";
+
+    private IEnumerable<int?> BuildTokens()
+    {
+        if (TotalPages <= 7)
+        {
+            for (var p = 1; p <= TotalPages; p++) yield return p;
+            yield break;
+        }
+
+        yield return 1;
+        var start = Math.Max(2, Page - 1);
+        var end = Math.Min(TotalPages - 1, Page + 1);
+        if (Page <= 3) end = Math.Max(end, 4);
+        if (Page >= TotalPages - 2) start = Math.Min(start, TotalPages - 3);
+
+        if (start > 2) yield return null;
+        for (var p = start; p <= end; p++) yield return p;
+        if (end < TotalPages - 1) yield return null;
+        yield return TotalPages;
+    }
+}

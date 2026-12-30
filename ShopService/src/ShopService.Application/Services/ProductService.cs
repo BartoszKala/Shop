@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ShopService.Application.Abstractions;
 using ShopService.Application.Common;
 using ShopService.Application.Contracts;
@@ -7,12 +8,14 @@ using ShopService.Domain.Entities;
 
 namespace ShopService.Application.Services;
 
-public sealed class ProductService(
+public sealed partial class ProductService(
     IProductRepository products,
     ICategoryRepository categories,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
+    [GeneratedRegex(@"^(https?://\S+|/[a-zA-Z0-9._/\-]+)$")]
+    private static partial Regex SafeImageUrlRegex();
     public Task<PagedResponse<ProductListItem>> SearchAsync(ProductSearchRequest request, bool includeInactive, CancellationToken ct) =>
         products.SearchAsync(request, includeInactive, ct);
 
@@ -32,9 +35,15 @@ public sealed class ProductService(
             return price.Error;
         }
 
+        var images = ValidateImageUrls(request.ImageUrls, request.ImageUrl);
+        if (!images.IsSuccess)
+        {
+            return images.Error;
+        }
+
         var now = timeProvider.GetUtcNow();
         var created = Product.Create(request.CategoryId, request.Name, request.Description, price.Value, request.Stock,
-            request.ImageUrl, request.IsActive, now);
+            request.ImageUrl, request.IsActive, now, images.Value);
         if (!created.IsSuccess)
         {
             return created.Error;
@@ -70,9 +79,15 @@ public sealed class ProductService(
             return price.Error;
         }
 
+        var images = ValidateImageUrls(request.ImageUrls, request.ImageUrl);
+        if (!images.IsSuccess)
+        {
+            return images.Error;
+        }
+
         // Błąd walidacji zostawia encję zmienioną tylko w pamięci – bez SaveChanges nic nie trafia do bazy
         var now = timeProvider.GetUtcNow();
-        var details = product.UpdateDetails(request.Name, request.Description, request.ImageUrl, now);
+        var details = product.UpdateDetails(request.Name, request.Description, request.ImageUrl, now, images.Value);
         if (!details.IsSuccess)
         {
             return details.Error;
@@ -146,6 +161,42 @@ public sealed class ProductService(
 
         products.Remove(product);
         return await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    private static Result<IReadOnlyList<string>> ValidateImageUrls(IReadOnlyList<string>? imageUrls, string? singleImageUrl)
+    {
+        var source = imageUrls ?? (string.IsNullOrWhiteSpace(singleImageUrl) ? [] : [singleImageUrl]);
+        var normalized = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var raw in source)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            var trimmed = raw.Trim();
+            if (trimmed.Contains("..", StringComparison.Ordinal)
+                || trimmed.StartsWith("//", StringComparison.Ordinal)
+                || trimmed.Contains('\\')
+                || !SafeImageUrlRegex().IsMatch(trimmed))
+            {
+                return Error.Validation(nameof(ProductRequest.ImageUrls), "Każdy adres obrazka musi zaczynać się od https://, http:// lub /.");
+            }
+
+            if (seen.Add(trimmed))
+            {
+                normalized.Add(trimmed);
+            }
+        }
+
+        if (normalized.Count > Product.MaxImages)
+        {
+            return Error.Validation(nameof(ProductRequest.ImageUrls), $"Produkt może mieć najwyżej {Product.MaxImages} zdjęć.");
+        }
+
+        return normalized;
     }
 
     private async Task<Result<ProductResponse>> SaveAndGetAsync(ProductId id, CancellationToken ct)

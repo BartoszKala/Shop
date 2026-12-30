@@ -1,0 +1,227 @@
+@page "/moje-zamowienia/{Id:guid}"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject CustomerOrdersApiClient OrdersApi
+
+<PageTitle>@(_order is not null ? $"Zamówienie #{Format.OrderNumber(_order.Id)} – Sklep" : "Szczegóły zamówienia – Sklep")</PageTitle>
+
+<Breadcrumbs Items="_breadcrumbs" />
+
+<ApiErrorAlert Error="_error" />
+
+@if (_loading)
+{
+    <div class="card p-4 placeholder-glow">
+        <span class="placeholder col-6 mb-3"></span>
+        <span class="placeholder col-10 mb-2"></span>
+        <span class="placeholder col-8"></span>
+    </div>
+}
+else if (_order is not null)
+{
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h1 class="mb-0">Zamówienie <span class="font-monospace">#@Format.OrderNumber(_order.Id)</span></h1>
+            <div class="text-muted small">
+                Złożone: @Format.Date(_order.CreatedAt) · Ostatnia zmiana: @Format.Date(_order.UpdatedAt)
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge @Format.StatusBadge(_order.Status) fs-6">@Format.StatusName(_order.Status)</span>
+            @if (_order.Status == OrderStatus.New)
+            {
+                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="CancelOrderAsync">
+                    Anuluj zamówienie
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (_message is not null)
+    {
+        <div class="alert alert-success py-2 small mb-3">@_message</div>
+    }
+
+    <div class="card p-3 p-md-4 mb-4">
+        @if (_order.Status == OrderStatus.Cancelled)
+        {
+            <div class="text-muted small">
+                Zamówienie zostało anulowane, a zarezerwowane produkty wróciły do magazynu.
+            </div>
+        }
+        else
+        {
+            var step = (int)_order.Status;
+            <div class="order-stepper">
+                <div class="order-step @(step >= 0 ? "is-done" : null)">
+                    <span class="order-step-dot">1</span>
+                    <span>Nowe</span>
+                </div>
+                <div class="order-step @(step >= 1 ? "is-done" : null)">
+                    <span class="order-step-dot">2</span>
+                    <span>Opłacone</span>
+                </div>
+                <div class="order-step @(step >= 2 ? "is-done" : null)">
+                    <span class="order-step-dot">3</span>
+                    <span>Wysłane</span>
+                </div>
+                <div class="order-step @(step >= 3 ? "is-done" : null)">
+                    <span class="order-step-dot">4</span>
+                    <span>Dostarczone</span>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-6">
+            <div class="card p-4 h-100">
+                <h2 class="h6 text-uppercase text-muted mb-3">Adres dostawy</h2>
+                <div><strong>@_order.ShippingAddress.Recipient</strong></div>
+                <div>@_order.ShippingAddress.Street</div>
+                <div>@_order.ShippingAddress.PostalCode @_order.ShippingAddress.City</div>
+                <div class="text-muted small mt-1">Tel.: @_order.ShippingAddress.Phone</div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card p-4 h-100">
+                <h2 class="h6 text-uppercase text-muted mb-3">Rozliczenie</h2>
+                <dl class="row small mb-0">
+                    <dt class="col-7 text-muted fw-normal">Suma częściowa</dt>
+                    <dd class="col-5 text-end">@Format.Price(_order.Subtotal)</dd>
+
+                    @if (_order.PromoDiscount > 0)
+                    {
+                        <dt class="col-7 text-success fw-normal">Rabat promocyjny</dt>
+                        <dd class="col-5 text-end text-success">&minus;@Format.Price(_order.PromoDiscount)</dd>
+                    }
+
+                    @if (_order.AdminDiscount > 0)
+                    {
+                        <dt class="col-7 text-success fw-normal">Rabat indywidualny</dt>
+                        <dd class="col-5 text-end text-success">&minus;@Format.Price(_order.AdminDiscount)</dd>
+                    }
+
+                    @if (_order.AppliedPromoCodes.Count > 0)
+                    {
+                        <dt class="col-7 text-muted fw-normal">Kody rabatowe</dt>
+                        <dd class="col-5 text-end font-monospace">@string.Join(", ", _order.AppliedPromoCodes)</dd>
+                    }
+
+                    <dt class="col-7 pt-2 border-top fw-bold">Razem</dt>
+                    <dd class="col-5 pt-2 border-top text-end fw-bold fs-5">@Format.Price(_order.Total)</dd>
+                </dl>
+            </div>
+        </div>
+    </div>
+
+    <div class="card overflow-hidden">
+        <div class="card-header">Pozycje zamówienia</div>
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Produkt</th>
+                        <th class="text-end">Cena</th>
+                        <th class="text-end">Ilość</th>
+                        <th class="text-end">Wartość</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _order.Items)
+                    {
+                        <tr>
+                            <td>
+                                <a href="@($"produkt/{item.ProductId}")" class="text-decoration-none">@item.ProductName</a>
+                            </td>
+                            <td class="text-end text-nowrap">@Format.Price(item.UnitPrice)</td>
+                            <td class="text-end">@item.Quantity</td>
+                            <td class="text-end fw-semibold text-nowrap">@Format.Price(item.LineTotal)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="mt-3">
+        <a href="moje-zamowienia" class="btn btn-outline-secondary">&larr; Wróć do listy zamówień</a>
+    </div>
+}
+
+<ConfirmDialog @ref="_dialog" />
+
+@code {
+    private ConfirmDialog? _dialog;
+    private bool _loading = true;
+    private bool _busy;
+    private ApiError? _error;
+    private string? _message;
+    private OrderDto? _order;
+    private List<Breadcrumbs.Crumb> _breadcrumbs =
+    [
+        new("Strona główna", "/"),
+        new("Moje zamówienia", "/moje-zamowienia"),
+        new("Szczegóły")
+    ];
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+        _message = null;
+        var result = await OrdersApi.GetMyOrderAsync(Id);
+        if (result.IsSuccess)
+        {
+            _order = result.Value;
+            _breadcrumbs =
+            [
+                new("Strona główna", "/"),
+                new("Moje zamówienia", "/moje-zamowienia"),
+                new($"#{Format.OrderNumber(_order.Id)}")
+            ];
+        }
+        else
+        {
+            _error = result.Error;
+        }
+        _loading = false;
+    }
+
+    private async Task CancelOrderAsync()
+    {
+        if (_order is null || _dialog is null) return;
+        if (!await _dialog.ConfirmAsync(
+                "Anulować zamówienie?",
+                $"Zamówienie #{Format.OrderNumber(_order.Id)} zostanie anulowane, a produkty wrócą do magazynu.",
+                confirmText: "Anuluj zamówienie",
+                tone: DialogTone.Danger))
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await OrdersApi.CancelMyOrderAsync(_order.Id);
+            if (result.IsSuccess)
+            {
+                _order = result.Value;
+                _message = "Zamówienie zostało anulowane.";
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

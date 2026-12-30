@@ -49,6 +49,25 @@ public record PlaceOrderRequest
     public IReadOnlyList<string>? PromoCodes { get; init; }
 }
 
+public sealed record OrderPreviewRequest
+{
+    [Required, MinLength(1), MaxLength(Order.MaxLines)]
+    public IReadOnlyList<OrderLineRequest> Items { get; init; } = [];
+
+    [MaxLength(DiscountCode.CodeMaxLength)]
+    public string? PromoCode { get; init; }
+
+    [MaxLength(Order.MaxPromoCodesPerOrder)]
+    public IReadOnlyList<string>? PromoCodes { get; init; }
+}
+
+public sealed record OrderPreviewResponse(
+    IReadOnlyList<OrderItemResponse> Items,
+    IReadOnlyList<string> AppliedPromoCodes,
+    decimal Subtotal,
+    decimal PromoDiscount,
+    decimal Total);
+
 public sealed record AdminPlaceOrderRequest : PlaceOrderRequest
 {
     [EmailAddress, MaxLength(Order.EmailMaxLength)]

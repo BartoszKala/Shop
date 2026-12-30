@@ -1,0 +1,67 @@
+<article class="store-product-card">
+    <div class="store-product-media">
+        <a href="@($"produkt/{Product.Id}")" class="d-block w-100 h-100 text-decoration-none">
+            <ProductImage ImageUrl="@Product.ImageUrl" Alt="@Product.Name" CssClass="store-product-img" />
+        </a>
+
+        @if (Product.EffectivePrice < Product.Price && Product.PromotionDiscountPercent is > 0)
+        {
+            <span class="store-product-tag is-sale">-@Product.PromotionDiscountPercent%</span>
+        }
+        else if (Product.PromotionType == PromotionType.PromoCode && Product.PromotionDiscountPercent is > 0)
+        {
+            <span class="store-product-tag">Kod -@Product.PromotionDiscountPercent%</span>
+        }
+
+        <button type="button"
+                class="store-fav-btn"
+                data-fav-id="@Product.Id"
+                data-fav-name="@Product.Name"
+                aria-label="Dodaj do ulubionych"
+                aria-pressed="false">
+            <svg class="store-heart-outline" viewBox="0 0 16 16" fill="currentColor" width="15" height="15" aria-hidden="true">
+                <path d="m8 2.748-.717-.737C5.6.281 2.514.878 1.4 3.053c-.523 1.023-.641 2.5.314 4.385.92 1.815 2.834 3.989 6.286 6.357 3.452-2.368 5.365-4.542 6.286-6.357.955-1.886.838-3.362.314-4.385C13.486.878 10.4.28 8.717 2.01zM8 15C-7.333 4.868 3.279-3.04 7.824 1.143q.09.083.176.171a3 3 0 0 1 .176-.17C12.72-3.042 23.333 4.867 8 15" />
+            </svg>
+            <svg class="store-heart-filled" viewBox="0 0 16 16" fill="currentColor" width="15" height="15" aria-hidden="true">
+                <path fill-rule="evenodd" d="M8 1.314C12.438-3.248 23.534 4.735 8 15-7.534 4.736 3.562-3.248 8 1.314" />
+            </svg>
+        </button>
+
+        <button type="button"
+                class="store-quick-add"
+                disabled="@(Product.Stock <= 0)"
+                data-add-cart-id="@Product.Id"
+                data-add-cart-name="@Product.Name"
+                data-add-cart-max="@Product.Stock">
+            @(Product.Stock > 0 ? "+ Dodaj do koszyka" : "Chwilowo wyprzedany")
+        </button>
+    </div>
+
+    <div class="store-product-info">
+        <div class="store-product-category text-truncate">@Product.CategoryName</div>
+
+        <h3 class="store-product-title mb-0">
+            <a href="@($"produkt/{Product.Id}")" class="text-decoration-none">
+                @Product.Name
+            </a>
+        </h3>
+
+        <div class="mt-1">
+            <PriceDisplay Price="@Product.Price"
+                          EffectivePrice="@Product.EffectivePrice"
+                          PromotionType="@Product.PromotionType"
+                          PromotionDiscountPercent="@Product.PromotionDiscountPercent"
+                          PromotionStartsAt="@Product.PromotionStartsAt"
+                          PromotionEndsAt="@Product.PromotionEndsAt" />
+        </div>
+
+        <div class="mt-1">
+            <StockBadge Stock="@Product.Stock" />
+        </div>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public ProductListItemDto Product { get; set; } = null!;
+}

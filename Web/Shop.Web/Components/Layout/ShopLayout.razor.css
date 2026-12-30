@@ -1,0 +1,227 @@
+.store-header {
+    background-color: var(--store-header-bg);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--store-border);
+    z-index: 1020;
+}
+
+.store-header-inner {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 1rem;
+    padding-top: 0.95rem;
+    padding-bottom: 0.95rem;
+}
+
+.store-wordmark {
+    font-family: var(--store-font-serif);
+    font-size: 1.48rem;
+    font-weight: 500;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    text-decoration: none;
+    color: var(--store-ink);
+    white-space: nowrap;
+}
+
+.store-nav-link {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    text-decoration: none;
+    color: var(--store-ink);
+    white-space: nowrap;
+    transition: color 0.18s ease;
+}
+
+.store-nav-link svg {
+    display: block;
+    flex-shrink: 0;
+}
+
+.store-nav-link:hover {
+    color: var(--store-accent);
+}
+
+.store-nav-sale {
+    color: var(--store-sale);
+}
+
+.store-nav-admin {
+    color: var(--store-accent);
+    border-bottom: 1px solid var(--store-accent);
+}
+
+.store-logout-btn,
+.store-icon-link {
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+    line-height: 1;
+    color: var(--store-ink);
+    cursor: pointer;
+}
+
+.store-icon-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.95rem;
+    line-height: 1;
+}
+
+.store-icon-link:hover {
+    color: var(--store-accent);
+}
+
+.store-search-form {
+    display: inline-flex;
+    align-items: center;
+    border-bottom: 1px solid var(--store-border);
+    padding-bottom: 0.15rem;
+    width: 150px;
+    transition: border-color 0.2s ease, width 0.2s ease;
+}
+
+.store-search-form:focus-within {
+    border-bottom-color: var(--store-ink);
+    width: 195px;
+}
+
+.store-search-input {
+    border: none;
+    background: transparent;
+    color: var(--store-ink);
+    font-size: 0.76rem;
+    letter-spacing: 0.04em;
+    width: 100%;
+    outline: none;
+    padding: 0.15rem 0.25rem 0.15rem 0;
+}
+
+.store-search-input::placeholder {
+    color: var(--store-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    font-size: 0.66rem;
+}
+
+.store-search-btn {
+    border: none;
+    background: transparent;
+    color: var(--store-muted);
+    padding: 0.1rem;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+}
+
+.store-search-btn:hover {
+    color: var(--store-ink);
+}
+
+.store-footer {
+    background-color: var(--store-footer-bg);
+    border-top: 1px solid var(--store-footer-border);
+    color: #f5f3ef;
+}
+
+.store-footer-brand {
+    font-family: var(--store-font-serif);
+    font-size: 1.35rem;
+    letter-spacing: 0.22em;
+}
+
+.store-footer-text {
+    font-size: 0.84rem;
+    color: rgba(245, 243, 239, 0.65);
+    max-width: 360px;
+    line-height: 1.6;
+}
+
+.store-footer-heading {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: #c6a87d;
+}
+
+.store-footer-list li {
+    margin-bottom: 0.5rem;
+}
+
+.store-footer-list a {
+    font-size: 0.82rem;
+    color: rgba(245, 243, 239, 0.78);
+    text-decoration: none;
+}
+
+.store-footer-list a:hover {
+    color: #ffffff;
+}
+
+.store-footer-divider {
+    border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.store-footer-copy {
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(245, 243, 239, 0.52);
+}
+
+@media (max-width: 991.98px) {
+    .store-header-inner {
+        grid-template-columns: auto 1fr;
+        row-gap: 0.55rem;
+        padding-top: 0.75rem;
+        padding-bottom: 0.75rem;
+    }
+
+    .store-header-center {
+        order: 1;
+        min-width: 0;
+    }
+
+    .store-header-right {
+        order: 2;
+        gap: 0.85rem !important;
+    }
+
+    .store-mobile-account {
+        order: 3;
+        grid-column: 1 / -1;
+        border-top: 1px solid var(--store-border);
+        padding-top: 0.5rem;
+    }
+
+    .store-header-left {
+        order: 4;
+        grid-column: 1 / -1;
+        padding-top: 0.15rem;
+    }
+
+    .store-search-form,
+    .store-search-form:focus-within {
+        width: 100%;
+    }
+
+    .store-wordmark {
+        font-size: 1.08rem;
+        letter-spacing: 0.14em;
+    }
+}
+
+@media (max-width: 420px) {
+    .store-wordmark {
+        font-size: 0.96rem;
+        letter-spacing: 0.11em;
+    }
+}

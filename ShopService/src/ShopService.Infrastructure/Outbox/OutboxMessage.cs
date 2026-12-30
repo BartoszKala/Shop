@@ -4,14 +4,19 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace ShopService.Infrastructure.Outbox;
 
-/// <summary>Zdarzenie integracyjne zapisane w tej samej transakcji co zmiana; wysyła je w tle <see cref="OutboxProcessor"/>.</summary>
+/// <summary>Wiadomość (zdarzenie integracyjne lub e-mail) zapisana w tej samej transakcji co zmiana; wysyła ją w tle <see cref="OutboxProcessor"/>.</summary>
 public sealed class OutboxMessage
 {
+    public const string EmailType = "email";
+    public const string IntegrationEventType = "integration-event";
+
     public Guid Id { get; init; } = Guid.CreateVersion7();
+
+    public string Type { get; init; } = IntegrationEventType;
 
     public required string Name { get; init; }
 
-    public required string Payload { get; init; }
+    public required string Payload { get; set; }
     public DateTimeOffset OccurredAt { get; init; }
 
     public DateTimeOffset? ProcessedAt { get; set; }
@@ -24,6 +29,7 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
 {
     public void Configure(EntityTypeBuilder<OutboxMessage> builder)
     {
+        builder.Property(m => m.Type).HasMaxLength(32).HasDefaultValue(OutboxMessage.IntegrationEventType);
         builder.Property(m => m.Name).HasMaxLength(128);
         builder.Property(m => m.Payload).HasColumnType("jsonb");
         builder.Property(m => m.LastError).HasMaxLength(2000);

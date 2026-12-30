@@ -1,0 +1,291 @@
+@page "/produkty"
+@page "/kategoria/{Slug}"
+@attribute [StreamRendering]
+@using Microsoft.AspNetCore.WebUtilities
+@inject CatalogApiClient CatalogApi
+
+<PageTitle>@PageTitleText</PageTitle>
+
+<HeadContent>
+    <meta name="description" content="@MetaDescription" />
+</HeadContent>
+
+<Breadcrumbs Items="_breadcrumbs" />
+
+@if (_notFound)
+{
+    <div class="card p-5 text-center my-3">
+        <div class="editorial-eyebrow mb-2">404</div>
+        <h1 class="h2 mb-2">Nie znaleziono kategorii</h1>
+        <p class="text-muted mb-4">Wybrana kategoria nie istnieje lub adres został zmieniony.</p>
+        <div>
+            <a class="btn btn-primary" href="produkty">Przejdź do kolekcji</a>
+        </div>
+    </div>
+}
+else
+{
+    <header class="pb-4 mb-4 border-bottom d-flex flex-wrap justify-content-between align-items-end gap-3">
+        <div>
+            <div class="editorial-eyebrow mb-1">@(_category is not null ? "Kategoria" : "Kolekcja")</div>
+            <h1 class="display-6 mb-1">@HeadingText</h1>
+            @if (!string.IsNullOrWhiteSpace(_category?.Description))
+            {
+                <p class="text-muted mb-0">@_category.Description</p>
+            }
+        </div>
+        @if (_products is not null)
+        {
+            <div class="text-uppercase text-muted" style="font-size: 0.7rem; letter-spacing: 0.14em;">
+                @_products.TotalCount @(_products.TotalCount == 1 ? "produkt" : "produktów")
+            </div>
+        }
+    </header>
+
+    <ApiErrorAlert Error="_error" />
+
+    <div class="row g-4 g-lg-5">
+        <aside class="col-lg-3">
+            <div class="mb-4 pb-4 border-bottom">
+                <div class="editorial-eyebrow mb-3">Kategorie</div>
+                <nav aria-label="Filtr kategorii">
+                    <a href="produkty"
+                       class="store-filter-link @(string.IsNullOrWhiteSpace(Slug) ? "active" : null)">
+                        <span>Wszystkie produkty</span>
+                    </a>
+                    @if (_categories is not null)
+                    {
+                        @foreach (var cat in _categories)
+                        {
+                            var active = string.Equals(cat.Slug, Slug, StringComparison.OrdinalIgnoreCase);
+                            <a href="@($"kategoria/{cat.Slug}")"
+                               class="store-filter-link @(active ? "active" : null)">
+                                <span class="text-truncate">@cat.Name</span>
+                                <span class="small opacity-75">@cat.ProductCount</span>
+                            </a>
+                        }
+                    }
+                </nav>
+            </div>
+
+            <div>
+                <div class="editorial-eyebrow mb-3">Filtry i sortowanie</div>
+                <form action="@CurrentBasePath" method="get">
+                    <div class="mb-3">
+                        <label for="catalog-q" class="form-label">Szukaj</label>
+                        <input id="catalog-q"
+                               type="search"
+                               name="q"
+                               value="@Search"
+                               class="form-control form-control-sm"
+                               placeholder="Nazwa lub opis…" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="catalog-sort" class="form-label">Sortowanie</label>
+                        <select id="catalog-sort" name="sort" class="form-select form-select-sm">
+                            <option value="@ProductSort.Newest" selected="@(ParsedSort == ProductSort.Newest)">Najnowsze</option>
+                            <option value="@ProductSort.PriceAsc" selected="@(ParsedSort == ProductSort.PriceAsc)">Cena: rosnąco</option>
+                            <option value="@ProductSort.PriceDesc" selected="@(ParsedSort == ProductSort.PriceDesc)">Cena: malejąco</option>
+                            <option value="@ProductSort.Name" selected="@(ParsedSort == ProductSort.Name)">Nazwa A–Z</option>
+                        </select>
+                    </div>
+
+                    <div class="form-check mb-2">
+                        <input id="catalog-stock"
+                               class="form-check-input"
+                               type="checkbox"
+                               name="inStock"
+                               value="true"
+                               checked="@InStockOnly" />
+                        <label class="form-check-label small" for="catalog-stock">Tylko dostępne</label>
+                    </div>
+
+                    <div class="form-check mb-4">
+                        <input id="catalog-promo"
+                               class="form-check-input"
+                               type="checkbox"
+                               name="promo"
+                               value="true"
+                               checked="@PromoOnly" />
+                        <label class="form-check-label small" for="catalog-promo">Tylko promocje</label>
+                    </div>
+
+                    <div class="d-grid gap-2">
+                        <button type="submit" class="btn btn-primary btn-sm">Zastosuj</button>
+                        @if (HasActiveFilters)
+                        {
+                            <a href="@CurrentBasePath" class="btn btn-outline-secondary btn-sm">Wyczyść filtry</a>
+                        }
+                    </div>
+                </form>
+            </div>
+        </aside>
+
+        <div class="col-lg-9">
+            @if (_loading)
+            {
+                <div class="row g-4">
+                    @for (var i = 0; i < 6; i++)
+                    {
+                        <div class="col-6 col-xl-4">
+                            <div class="placeholder-glow">
+                                <span class="placeholder col-12 mb-3" style="aspect-ratio: 3/4;"></span>
+                                <span class="placeholder col-8 mb-2"></span>
+                                <span class="placeholder col-4"></span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+            else if (_products is { Items.Count: > 0 })
+            {
+                <div class="row g-3 g-md-4">
+                    @foreach (var product in _products.Items)
+                    {
+                        <div class="col-6 col-xl-4">
+                            <ProductCard Product="product" />
+                        </div>
+                    }
+                </div>
+
+                <LinkPager Page="_products.Page"
+                           TotalPages="_products.TotalPages"
+                           TotalCount="_products.TotalCount"
+                           PageSize="_products.PageSize"
+                           BuildHref="BuildPageHref" />
+            }
+            else if (_error is null)
+            {
+                <div class="card p-5 text-center">
+                    <h2 class="editorial-heading h4 mb-2">Brak pasujących produktów</h2>
+                    <p class="text-muted mb-4">Spróbuj zmienić frazę wyszukiwania lub wyczyścić filtry.</p>
+                    <div>
+                        <a href="@CurrentBasePath" class="btn btn-outline-primary">Pokaż wszystkie produkty</a>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _notFound;
+    private ApiError? _error;
+    private CategoryDto? _category;
+    private IReadOnlyList<CategoryDto>? _categories;
+    private PagedResponse<ProductListItemDto>? _products;
+    private List<Breadcrumbs.Crumb> _breadcrumbs = [];
+
+    [Parameter]
+    public string? Slug { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? Search { get; set; }
+
+    [SupplyParameterFromQuery(Name = "sort")]
+    public string? Sort { get; set; }
+
+    [SupplyParameterFromQuery(Name = "inStock")]
+    public bool InStockOnly { get; set; }
+
+    [SupplyParameterFromQuery(Name = "promo")]
+    public bool PromoOnly { get; set; }
+
+    [SupplyParameterFromQuery(Name = "page")]
+    public int Page { get; set; } = 1;
+
+    [SupplyParameterFromQuery(Name = "pageSize")]
+    public int PageSize { get; set; } = 12;
+
+    private ProductSort ParsedSort => Enum.TryParse<ProductSort>(Sort, ignoreCase: true, out var s)
+        && s is ProductSort.Newest or ProductSort.Name or ProductSort.PriceAsc or ProductSort.PriceDesc
+        ? s
+        : ProductSort.Newest;
+
+    private string CurrentBasePath => string.IsNullOrWhiteSpace(Slug) ? "/produkty" : $"/kategoria/{Uri.EscapeDataString(Slug)}";
+
+    private bool HasActiveFilters =>
+        !string.IsNullOrWhiteSpace(Search) || ParsedSort != ProductSort.Newest || InStockOnly || PromoOnly;
+
+    private string HeadingText =>
+        _category?.Name
+        ?? (PromoOnly ? "Wyprzedaż i promocje" : !string.IsNullOrWhiteSpace(Search) ? $"Wyniki dla „{Search.Trim()}”" : "Wszystkie produkty");
+
+    private string PageTitleText => $"{HeadingText} – MAISON SKLEP";
+
+    private string MetaDescription =>
+        _category?.Description ?? "Przeglądaj kolekcję, porównuj ceny i zamawiaj wygodnie online.";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _notFound = false;
+        _error = null;
+        _category = null;
+        _products = null;
+
+        var categoriesResult = await CatalogApi.GetCategoriesAsync();
+        if (!categoriesResult.IsSuccess)
+        {
+            _error = categoriesResult.Error;
+            _loading = false;
+            return;
+        }
+
+        _categories = categoriesResult.Value;
+
+        if (!string.IsNullOrWhiteSpace(Slug))
+        {
+            _category = _categories.FirstOrDefault(c => string.Equals(c.Slug, Slug, StringComparison.OrdinalIgnoreCase));
+            if (_category is null)
+            {
+                _notFound = true;
+                _breadcrumbs = [new("Strona główna", "/"), new("Kolekcja", "/produkty"), new("Nie znaleziono")];
+                _loading = false;
+                return;
+            }
+        }
+
+        _breadcrumbs = _category is not null
+            ? [new("Strona główna", "/"), new("Kolekcja", "/produkty"), new(_category.Name)]
+            : [new("Strona główna", "/"), new(PromoOnly ? "Promocje" : "Kolekcja")];
+
+        var normalizedPage = Math.Max(1, Page);
+        var normalizedSize = Math.Clamp(PageSize <= 0 ? 12 : PageSize, 1, 48);
+        var query = new PublicProductQuery(
+            CategoryId: _category?.Id,
+            Search: Search,
+            Sort: ParsedSort,
+            Page: normalizedPage,
+            PageSize: normalizedSize,
+            Stock: InStockOnly ? StockFilter.InStock : StockFilter.All,
+            HasPromotion: PromoOnly ? true : null);
+
+        var productsResult = await CatalogApi.SearchProductsAsync(query);
+        if (productsResult.IsSuccess)
+        {
+            _products = productsResult.Value;
+        }
+        else
+        {
+            _error = productsResult.Error;
+        }
+
+        _loading = false;
+    }
+
+    private string BuildPageHref(int targetPage)
+    {
+        var query = new Dictionary<string, string?>();
+        if (!string.IsNullOrWhiteSpace(Search)) query["q"] = Search.Trim();
+        if (ParsedSort != ProductSort.Newest) query["sort"] = ParsedSort.ToString();
+        if (InStockOnly) query["inStock"] = "true";
+        if (PromoOnly) query["promo"] = "true";
+        if (PageSize > 0 && PageSize != 12) query["pageSize"] = PageSize.ToString();
+        if (targetPage > 1) query["page"] = targetPage.ToString();
+
+        return QueryHelpers.AddQueryString(CurrentBasePath, query);
+    }
+}

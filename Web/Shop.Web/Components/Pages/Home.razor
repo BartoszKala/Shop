@@ -1,34 +1,177 @@
 ﻿@page "/"
+@attribute [StreamRendering]
+@inject CatalogApiClient CatalogApi
 
-<PageTitle>Sklep</PageTitle>
+<PageTitle>MAISON SKLEP – Kolekcja 2026</PageTitle>
 
-<div class="card p-4 mb-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
-        <div>
-            <h1 class="mb-2">Sklep internetowy</h1>
-            <p class="text-muted mb-0">
-                Część sklepu dla klientów (katalog, koszyk, konto) jest w przygotowaniu.
-            </p>
+<HeadContent>
+    <meta name="description" content="Wyselekcjonowana kolekcja, nowoczesny minimalizm i aktualne promocje." />
+</HeadContent>
+
+@if (AccountDeleted == 1)
+{
+    <div class="alert alert-success mb-4" role="status">
+        Twoje konto zostało usunięte, a dane osobowe skasowane zgodnie z RODO.
+    </div>
+}
+
+<section class="store-hero mb-4">
+    <div class="mx-auto text-center" style="max-width: 720px;">
+        <span class="store-hero-eyebrow">Nowa kolekcja &middot; Jesień / Zima 2026</span>
+        <h1 class="store-hero-title mt-3 mb-3">Ponadczasowa forma.<br />Wyjątkowa jakość.</h1>
+        <p class="store-hero-lead mx-auto mb-4">
+            Stworzone z myślą o prostocie i trwałości. Odkryj nową kolekcję dostępną od ręki z wysyłką bezpośrednio z magazynu.
+        </p>
+        <div class="d-flex flex-wrap justify-content-center gap-3">
+            <a class="btn btn-hero-primary btn-lg" href="produkty">Odkryj kolekcję</a>
+            <a class="btn btn-hero-outline btn-lg" href="produkty?promo=true">Wyprzedaż i kody</a>
         </div>
-        <div class="d-flex gap-2">
-            <AuthorizeView Roles="@ShopClaims.AdminRole">
-                <Authorized>
-                    <a class="btn btn-primary" href="admin">Otwórz pulpit admina</a>
-                    <a class="btn btn-outline-primary" href="admin/orders/new">Nowe zamówienie</a>
-                </Authorized>
-                <NotAuthorized>
-                    @if (context.User.Identity?.IsAuthenticated != true)
-                    {
-                        <a class="btn btn-primary" href="account/login">Zaloguj się</a>
-                    }
-                </NotAuthorized>
-            </AuthorizeView>
-        </div>
+    </div>
+</section>
+
+<div class="store-values mb-5">
+    <div class="store-value-item">
+        <div class="store-value-title">Wyselekcjonowana oferta</div>
+        <div class="store-value-sub">Sprawdzone produkty z gwarancją jakości</div>
+    </div>
+    <div class="store-value-item">
+        <div class="store-value-title">Aktualna dostępność</div>
+        <div class="store-value-sub">Stany magazynowe aktualizowane na żywo</div>
+    </div>
+    <div class="store-value-item">
+        <div class="store-value-title">Bezpieczne zakupy</div>
+        <div class="store-value-sub">Ochrona 2FA, pełna historia i RODO</div>
     </div>
 </div>
 
-<AuthorizeView Roles="@ShopClaims.AdminRole">
-    <Authorized>
-        <AdminHomeSummary />
-    </Authorized>
-</AuthorizeView>
+<ApiErrorAlert Error="_error" />
+
+@if (_loading)
+{
+    <div class="row g-4 mb-5">
+        @for (var i = 0; i < 4; i++)
+        {
+            <div class="col-6 col-md-3">
+                <div class="card p-4 placeholder-glow">
+                    <span class="placeholder col-8 mb-2"></span>
+                    <span class="placeholder col-5"></span>
+                </div>
+            </div>
+        }
+    </div>
+}
+else
+{
+    @if (_categories is { Count: > 0 })
+    {
+        <section class="mb-5 pb-2">
+            <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
+                <div>
+                    <div class="editorial-eyebrow mb-1">Działy</div>
+                    <h2 class="editorial-heading h2 mb-0">Przeglądaj kategorie</h2>
+                </div>
+                <a href="produkty" class="store-nav-link">Zobacz wszystko &rarr;</a>
+            </div>
+
+            <div class="row g-3">
+                @foreach (var category in _categories)
+                {
+                    <div class="col-6 col-md-4 col-lg-3">
+                        <a href="@($"kategoria/{category.Slug}")" class="store-category-tile h-100">
+                            <div>
+                                <div class="store-category-name mb-1">@category.Name</div>
+                                @if (!string.IsNullOrWhiteSpace(category.Description))
+                                {
+                                    <div class="small text-muted text-truncate">@category.Description</div>
+                                }
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mt-4 pt-2 border-top small">
+                                <span class="text-muted text-uppercase" style="font-size: 0.68rem; letter-spacing: 0.14em;">
+                                    @category.ProductCount @(category.ProductCount == 1 ? "produkt" : "produktów")
+                                </span>
+                                <span>&rarr;</span>
+                            </div>
+                        </a>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    @if (_promotions is { Items.Count: > 0 })
+    {
+        <section class="mb-5 pb-2">
+            <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
+                <div>
+                    <div class="editorial-eyebrow mb-1">Oferta limitowana</div>
+                    <h2 class="editorial-heading h2 mb-0">Wyselekcjonowane promocje</h2>
+                </div>
+                <a href="produkty?promo=true" class="store-nav-link">Wszystkie promocje &rarr;</a>
+            </div>
+            <div class="row g-3 g-md-4">
+                @foreach (var product in _promotions.Items)
+                {
+                    <div class="col-6 col-lg-3">
+                        <ProductCard Product="product" />
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    <section class="mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
+            <div>
+                <div class="editorial-eyebrow mb-1">Nowości</div>
+                <h2 class="editorial-heading h2 mb-0">Najnowsze w kolekcji</h2>
+            </div>
+            <a href="produkty" class="store-nav-link">Pełny katalog &rarr;</a>
+        </div>
+
+        @if (_newest is { Items.Count: > 0 })
+        {
+            <div class="row g-3 g-md-4">
+                @foreach (var product in _newest.Items)
+                {
+                    <div class="col-6 col-md-4 col-lg-3">
+                        <ProductCard Product="product" />
+                    </div>
+                }
+            </div>
+        }
+        else if (_error is null)
+        {
+            <div class="card p-5 text-center text-muted">
+                <p class="mb-0">Brak aktywnych produktów w katalogu.</p>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private bool _loading = true;
+    private ApiError? _error;
+    private IReadOnlyList<CategoryDto>? _categories;
+    private PagedResponse<ProductListItemDto>? _promotions;
+    private PagedResponse<ProductListItemDto>? _newest;
+
+    [SupplyParameterFromQuery(Name = "accountDeleted")]
+    public int? AccountDeleted { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var categoriesTask = CatalogApi.GetCategoriesAsync();
+        var promoTask = CatalogApi.SearchProductsAsync(new PublicProductQuery(
+            Sort: ProductSort.Newest, Page: 1, PageSize: 4, HasPromotion: true));
+        var newestTask = CatalogApi.SearchProductsAsync(new PublicProductQuery(
+            Sort: ProductSort.Newest, Page: 1, PageSize: 8));
+
+        await Task.WhenAll(categoriesTask, promoTask, newestTask);
+
+        _error = categoriesTask.Result.Error ?? promoTask.Result.Error ?? newestTask.Result.Error;
+        _categories = categoriesTask.Result.IsSuccess ? categoriesTask.Result.Value : null;
+        _promotions = promoTask.Result.IsSuccess ? promoTask.Result.Value : null;
+        _newest = newestTask.Result.IsSuccess ? newestTask.Result.Value : null;
+        _loading = false;
+    }
+}

@@ -23,6 +23,15 @@ public sealed record ShippingAddress(string Recipient, string Street, string Pos
 
 public sealed record OrderLine(Product Product, int Quantity);
 
+public sealed record OrderQuoteLine(ProductId ProductId, string ProductName, Money UnitPrice, int Quantity, Money LineTotal);
+
+public sealed record OrderQuote(
+    IReadOnlyList<OrderQuoteLine> Items,
+    IReadOnlyList<string> AppliedPromoCodes,
+    Money Subtotal,
+    Money PromoDiscount,
+    Money Total);
+
 public class Order : AggregateRoot
 {
     public const int MaxLines = 50;
@@ -72,6 +81,25 @@ public class Order : AggregateRoot
 
     public IReadOnlyList<OrderItem> Items => _items;
 
+    /// <summary>Wycena zamówienia bez zapisu ani zmniejszania stanów magazynowych i limitów kuponów.</summary>
+    public static Result<OrderQuote> Quote(
+        string customerEmail,
+        IReadOnlyList<OrderLine> lines,
+        DateTimeOffset now,
+        string? promoCode = null,
+        IReadOnlyList<string>? promoCodes = null,
+        IReadOnlyList<DiscountCode>? discountCodes = null)
+    {
+        var pricing = CalculatePricing(customerEmail, lines, now, promoCode, promoCodes, discountCodes);
+        if (!pricing.IsSuccess)
+        {
+            return pricing.Error;
+        }
+
+        var (quoteLines, normalizedCodes, _, subtotal, promoDiscount, afterPromo) = pricing.Value;
+        return new OrderQuote(quoteLines, normalizedCodes, subtotal, promoDiscount, afterPromo);
+    }
+
     /// <summary>Tworzy zamówienie i zdejmuje towar z magazynu. Ceny i nazwy są kopiowane z produktów w chwili zakupu.</summary>
     public static Result<Order> Place(
         UserId userId,
@@ -86,103 +114,20 @@ public class Order : AggregateRoot
         IReadOnlyList<string>? promoCodes = null,
         IReadOnlyList<DiscountCode>? discountCodes = null)
     {
-        if (lines.Count == 0)
-        {
-            return Error.Validation("Items", "Zamówienie musi zawierać co najmniej jeden produkt.");
-        }
-        if (lines.Count > MaxLines)
-        {
-            return Error.Validation("Items", $"Zamówienie może zawierać najwyżej {MaxLines} pozycji.");
-        }
-        if (lines.DistinctBy(l => l.Product.Id).Count() != lines.Count)
-        {
-            return Error.Validation("Items", "Każdy produkt może wystąpić w zamówieniu tylko raz.");
-        }
-        if (string.IsNullOrWhiteSpace(customerEmail))
-        {
-            return Error.Validation(nameof(CustomerEmail), "Brak adresu e-mail klienta.");
-        }
         if (idempotencyKey is { Length: 0 or > IdempotencyKeyMaxLength })
         {
             return Error.Validation("Idempotency-Key", $"Klucz idempotencji musi mieć od 1 do {IdempotencyKeyMaxLength} znaków.");
         }
 
-        var normalizedCodes = NormalizeCodes(promoCode, promoCodes);
-        if (normalizedCodes.Count > MaxPromoCodesPerOrder)
+        var pricing = CalculatePricing(customerEmail, lines, now, promoCode, promoCodes, discountCodes);
+        if (!pricing.IsSuccess)
         {
-            return Error.Validation("PromoCode", $"Jedno zamówienie może wykorzystać najwyżej {MaxPromoCodesPerOrder} kodów promocyjnych.");
+            return pricing.Error;
         }
 
-        var matchedVouchers = new List<DiscountCode>();
-        foreach (var code in normalizedCodes)
-        {
-            if (code.Length > DiscountCode.CodeMaxLength)
-            {
-                return Error.Validation("PromoCode", $"Kod promocyjny może mieć najwyżej {DiscountCode.CodeMaxLength} znaków.");
-            }
+        var (quoteLines, normalizedCodes, matchedVouchers, subtotal, promoDiscount, afterPromo) = pricing.Value;
+        var linePrices = quoteLines.ToDictionary(l => l.ProductId, l => l.UnitPrice);
 
-            var voucher = discountCodes?.FirstOrDefault(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase));
-            var matchesProduct = lines.Any(l => l.Product.MatchesPromoCode(code, now));
-
-            if (voucher is null && !matchesProduct)
-            {
-                return Error.Validation("PromoCode",
-                    $"Kod promocyjny „{code}” jest nieprawidłowy, nieaktywny lub nie dotyczy wybranych produktów.");
-            }
-
-            if (voucher is not null)
-            {
-                var check = voucher.CanRedeem(customerEmail, now);
-                if (!check.IsSuccess)
-                {
-                    return check.Error;
-                }
-
-                matchedVouchers.Add(voucher);
-            }
-        }
-
-        // Najpierw sprawdzamy wszystkie pozycje i rabaty, żeby nieudane zamówienie nie zmieniło stanów magazynowych
-        foreach (var (product, quantity) in lines)
-        {
-            if (quantity is < 1 or > MaxQuantityPerLine)
-            {
-                return Error.Validation("Quantity", $"Ilość musi mieścić się w zakresie 1–{MaxQuantityPerLine}.");
-            }
-            if (!product.IsActive)
-            {
-                return Error.Conflict("order.product_unavailable", $"Produkt „{product.Name}” nie jest już dostępny.");
-            }
-            if (quantity > product.Stock)
-            {
-                return Error.Conflict("order.insufficient_stock",
-                    $"Niewystarczająca ilość produktu „{product.Name}” w magazynie (dostępne: {product.Stock}).");
-            }
-        }
-
-        var linePrices = new Dictionary<ProductId, Money>(lines.Count);
-        foreach (var (product, _) in lines)
-        {
-            if (product.IsTimeLimitedPromotionActive(now))
-            {
-                linePrices[product.Id] = product.GetEffectivePrice(now);
-            }
-            else
-            {
-                var matchedProductCode = normalizedCodes.FirstOrDefault(c => product.MatchesPromoCode(c, now));
-                linePrices[product.Id] = product.GetEffectivePrice(now, matchedProductCode);
-            }
-        }
-
-        var subtotal = lines.Select(l => linePrices[l.Product.Id] * l.Quantity).Sum();
-        var promoDiscount = Money.Zero;
-        foreach (var voucher in matchedVouchers)
-        {
-            var remaining = subtotal - promoDiscount;
-            promoDiscount += voucher.CalculateDiscount(remaining);
-        }
-
-        var afterPromo = subtotal - promoDiscount;
         var discount = adminDiscount ?? Money.Zero;
         if (discount > afterPromo)
         {
@@ -238,8 +183,134 @@ public class Order : AggregateRoot
             }
         }
 
-        order.Raise(new OrderPlaced(order.Id, order.UserId, order.CustomerEmail, order.Total, order._items.Sum(i => i.Quantity), now));
+        order.Raise(new OrderPlaced(
+            order.Id,
+            order.UserId,
+            order.CustomerEmail,
+            order.ShippingAddress,
+            order._items.Select(i => new OrderPlaced.Line(i.ProductName, i.UnitPrice, i.Quantity, i.LineTotal)).ToList(),
+            order.Subtotal,
+            order.PromoDiscount,
+            order.AdminDiscount,
+            order.AppliedPromoCode,
+            order.Total,
+            order._items.Sum(i => i.Quantity),
+            now));
         return order;
+    }
+
+    private sealed record CalculatedPricing(
+        IReadOnlyList<OrderQuoteLine> QuoteLines,
+        IReadOnlyList<string> NormalizedCodes,
+        IReadOnlyList<DiscountCode> MatchedVouchers,
+        Money Subtotal,
+        Money PromoDiscount,
+        Money AfterPromo);
+
+    private static Result<CalculatedPricing> CalculatePricing(
+        string customerEmail,
+        IReadOnlyList<OrderLine> lines,
+        DateTimeOffset now,
+        string? promoCode,
+        IReadOnlyList<string>? promoCodes,
+        IReadOnlyList<DiscountCode>? discountCodes)
+    {
+        if (lines.Count == 0)
+        {
+            return Error.Validation("Items", "Zamówienie musi zawierać co najmniej jeden produkt.");
+        }
+        if (lines.Count > MaxLines)
+        {
+            return Error.Validation("Items", $"Zamówienie może zawierać najwyżej {MaxLines} pozycji.");
+        }
+        if (lines.DistinctBy(l => l.Product.Id).Count() != lines.Count)
+        {
+            return Error.Validation("Items", "Każdy produkt może wystąpić w zamówieniu tylko raz.");
+        }
+        if (string.IsNullOrWhiteSpace(customerEmail))
+        {
+            return Error.Validation(nameof(CustomerEmail), "Brak adresu e-mail klienta.");
+        }
+
+        var normalizedCodes = NormalizeCodes(promoCode, promoCodes);
+        if (normalizedCodes.Count > MaxPromoCodesPerOrder)
+        {
+            return Error.Validation("PromoCode", $"Jedno zamówienie może wykorzystać najwyżej {MaxPromoCodesPerOrder} kodów promocyjnych.");
+        }
+
+        var matchedVouchers = new List<DiscountCode>();
+        foreach (var code in normalizedCodes)
+        {
+            if (code.Length > DiscountCode.CodeMaxLength)
+            {
+                return Error.Validation("PromoCode", $"Kod promocyjny może mieć najwyżej {DiscountCode.CodeMaxLength} znaków.");
+            }
+
+            var voucher = discountCodes?.FirstOrDefault(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase));
+            var matchesProduct = lines.Any(l => l.Product.MatchesPromoCode(code, now));
+
+            if (voucher is null && !matchesProduct)
+            {
+                return Error.Validation("PromoCode",
+                    $"Kod promocyjny „{code}” jest nieprawidłowy, nieaktywny lub nie dotyczy wybranych produktów.");
+            }
+
+            if (voucher is not null)
+            {
+                var check = voucher.CanRedeem(customerEmail, now);
+                if (!check.IsSuccess)
+                {
+                    return check.Error;
+                }
+
+                matchedVouchers.Add(voucher);
+            }
+        }
+
+        foreach (var (product, quantity) in lines)
+        {
+            if (quantity is < 1 or > MaxQuantityPerLine)
+            {
+                return Error.Validation("Quantity", $"Ilość musi mieścić się w zakresie 1–{MaxQuantityPerLine}.");
+            }
+            if (!product.IsActive)
+            {
+                return Error.Conflict("order.product_unavailable", $"Produkt „{product.Name}” nie jest już dostępny.");
+            }
+            if (quantity > product.Stock)
+            {
+                return Error.Conflict("order.insufficient_stock",
+                    $"Niewystarczająca ilość produktu „{product.Name}” w magazynie (dostępne: {product.Stock}).");
+            }
+        }
+
+        var quoteLines = new List<OrderQuoteLine>(lines.Count);
+        foreach (var (product, quantity) in lines)
+        {
+            Money unitPrice;
+            if (product.IsTimeLimitedPromotionActive(now))
+            {
+                unitPrice = product.GetEffectivePrice(now);
+            }
+            else
+            {
+                var matchedProductCode = normalizedCodes.FirstOrDefault(c => product.MatchesPromoCode(c, now));
+                unitPrice = product.GetEffectivePrice(now, matchedProductCode);
+            }
+
+            quoteLines.Add(new OrderQuoteLine(product.Id, product.Name, unitPrice, quantity, unitPrice * quantity));
+        }
+
+        var subtotal = quoteLines.Select(l => l.LineTotal).Sum();
+        var promoDiscount = Money.Zero;
+        foreach (var voucher in matchedVouchers)
+        {
+            var remaining = subtotal - promoDiscount;
+            promoDiscount += voucher.CalculateDiscount(remaining);
+        }
+
+        var afterPromo = subtotal - promoDiscount;
+        return new CalculatedPricing(quoteLines, normalizedCodes, matchedVouchers, subtotal, promoDiscount, afterPromo);
     }
 
     public static IReadOnlyList<string> NormalizeCodes(string? singleCode, IReadOnlyList<string>? codes)
@@ -339,7 +410,7 @@ public class Order : AggregateRoot
         var previous = Status;
         Status = status;
         UpdatedAt = now;
-        Raise(new OrderStatusChanged(Id, UserId, CustomerEmail, previous, status, now));
+        Raise(new OrderStatusChanged(Id, UserId, CustomerEmail, previous, status, Total, now));
         return Result.Success();
     }
 }

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ShopService.Application.Abstractions;
 using ShopService.Application.Common;
 using ShopService.Application.Contracts;
+using ShopService.Application.Services;
 using ShopService.Domain;
 using ShopService.Domain.Common;
 using ShopService.Domain.Entities;
@@ -145,6 +146,7 @@ internal sealed class ProductRepository(ShopDbContext db, TimeProvider timeProvi
                 p.PromotionEndsAt,
                 p.Stock,
                 p.ImageUrl,
+                p.ImageUrls,
                 p.IsActive,
                 p.CategoryId,
                 CategoryName = p.Category.Name,
@@ -172,6 +174,9 @@ internal sealed class ProductRepository(ShopDbContext db, TimeProvider timeProvi
             row.PromotionEndsAt,
             row.Stock,
             row.ImageUrl,
+            row.ImageUrls.Count > 0
+                ? row.ImageUrls
+                : (row.ImageUrl is not null ? [row.ImageUrl] : []),
             row.IsActive,
             row.CategoryId,
             row.CategoryName,
@@ -469,5 +474,206 @@ internal sealed class DashboardQueries(ShopDbContext db, TimeProvider timeProvid
             dailySales,
             categoryStats,
             latestOrders);
+    }
+
+    public async Task<ProductTrendsResponse> GetProductTrendsAsync(ProductTrendsRequest request, CancellationToken ct = default)
+    {
+        var now = timeProvider.GetUtcNow();
+        var timeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw");
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, timeZone).DateTime);
+        var leadTimeDays = Math.Clamp(request.LeadTimeDays, 1, 90);
+
+        var products = await db.Products.AsNoTracking()
+            .OrderBy(p => p.Name)
+            .Select(p => new
+            {
+                p.Id,
+                p.Name,
+                p.CategoryId,
+                CategoryName = p.Category.Name,
+                p.Stock,
+                p.IsActive
+            })
+            .ToListAsync(ct);
+
+        var orders = await db.Orders.AsNoTracking()
+            .Where(o => o.Status != OrderStatus.Cancelled)
+            .Select(o => new
+            {
+                o.Id,
+                o.CreatedAt,
+                Items = o.Items.Select(i => new { i.ProductId, i.Quantity, Amount = i.UnitPrice.Amount }).ToList()
+            })
+            .ToListAsync(ct);
+
+        var orderDates = orders
+            .Select(o =>
+            {
+                var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(o.CreatedAt, timeZone).DateTime);
+                return (o.Id, Year: localDate.Year, Month: localDate.Month, o.Items);
+            })
+            .ToList();
+
+        var availableYears = orderDates
+            .Select(o => o.Year)
+            .Append(today.Year)
+            .Distinct()
+            .OrderByDescending(y => y)
+            .ToList();
+
+        var targetYear = request.AllYears ? null : request.Year;
+        var (mode, periods) = TrendAnalytics.BuildPeriods(today, targetYear, request.AllYears);
+
+        var periodIndexByYearMonth = new Dictionary<(int Year, int Month), int>();
+        var periodIndexByMonth = new Dictionary<int, int>();
+        for (var idx = 0; idx < periods.Count; idx++)
+        {
+            var p = periods[idx];
+            if (mode == "allYears")
+            {
+                periodIndexByMonth[p.Month] = idx;
+            }
+            else
+            {
+                periodIndexByYearMonth[(p.Year, p.Month)] = idx;
+            }
+        }
+
+        var unitsGrid = new Dictionary<ProductId, int[]>();
+        var revenueGrid = new Dictionary<ProductId, decimal[]>();
+        var orderCountGrid = new Dictionary<ProductId, int[]>();
+
+        foreach (var p in products)
+        {
+            unitsGrid[p.Id] = new int[periods.Count];
+            revenueGrid[p.Id] = new decimal[periods.Count];
+            orderCountGrid[p.Id] = new int[periods.Count];
+        }
+
+        foreach (var order in orderDates)
+        {
+            var periodIdx = mode == "allYears"
+                ? (periodIndexByMonth.TryGetValue(order.Month, out var mIdx) ? mIdx : -1)
+                : (periodIndexByYearMonth.TryGetValue((order.Year, order.Month), out var ymIdx) ? ymIdx : -1);
+
+            if (periodIdx < 0)
+            {
+                continue;
+            }
+
+            foreach (var item in order.Items)
+            {
+                if (!unitsGrid.TryGetValue(item.ProductId, out var uArr))
+                {
+                    continue;
+                }
+
+                uArr[periodIdx] += item.Quantity;
+                revenueGrid[item.ProductId][periodIdx] += item.Amount * item.Quantity;
+                orderCountGrid[item.ProductId][periodIdx] += 1;
+            }
+        }
+
+        var scopedProducts = request.CategoryId is { } catId
+            ? products.Where(p => p.CategoryId == catId).ToList()
+            : products;
+
+        var allOptions = scopedProducts
+            .Select(p => new ProductOptionDto(p.Id, p.Name, p.CategoryId, p.CategoryName, p.Stock))
+            .ToList();
+
+        var seriesByProductId = new Dictionary<ProductId, ProductTrendSeriesDto>(scopedProducts.Count);
+        var matrix = new List<ProductSeasonalityRowDto>(scopedProducts.Count);
+
+        foreach (var p in scopedProducts)
+        {
+            var uArr = unitsGrid[p.Id];
+            var rArr = revenueGrid[p.Id];
+            var cArr = orderCountGrid[p.Id];
+
+            var totalUnits = uArr.Sum();
+            var totalRevenue = rArr.Sum();
+
+            var peakIdx = 0;
+            for (var i = 1; i < uArr.Length; i++)
+            {
+                if (uArr[i] > uArr[peakIdx])
+                {
+                    peakIdx = i;
+                }
+            }
+
+            var peakUnits = uArr[peakIdx];
+            var peakMonth = totalUnits > 0 ? periods[peakIdx].Month : 0;
+            var peakMonthLabel = peakMonth > 0 ? TrendAnalytics.ShortMonth(peakMonth) : "—";
+
+            var points = new List<TrendPointDto>(periods.Count);
+            var indices = new int[periods.Count];
+            var calendarUnits = new int[12];
+            for (var i = 0; i < periods.Count; i++)
+            {
+                var idxVal = TrendAnalytics.ComputeTrendIndex(uArr[i], peakUnits);
+                indices[i] = idxVal;
+                calendarUnits[periods[i].Month - 1] += uArr[i];
+                points.Add(new TrendPointDto(periods[i].Year, periods[i].Month, uArr[i], rArr[i], cArr[i], idxVal));
+            }
+
+            var (suggestedOrderMonth, timingText, orderSoon) = totalUnits > 0
+                ? TrendAnalytics.ComputeOrderTiming(peakMonth, calendarUnits, leadTimeDays, today)
+                : (null, "Brak danych", false);
+
+            var seasonalityLabel = TrendAnalytics.ClassifySeasonality(totalUnits, peakUnits);
+            var suggestedRestockQty = totalUnits > 0 ? Math.Max(0, peakUnits - p.Stock) : 0;
+
+            seriesByProductId[p.Id] = new ProductTrendSeriesDto(
+                p.Id, p.Name, p.CategoryId, p.CategoryName, p.Stock,
+                totalUnits, totalRevenue, peakMonth, peakMonthLabel, peakUnits,
+                suggestedOrderMonth, timingText, orderSoon, suggestedRestockQty, seasonalityLabel,
+                points);
+
+            matrix.Add(new ProductSeasonalityRowDto(
+                p.Id, p.Name, p.CategoryId, p.CategoryName, p.Stock,
+                totalUnits, totalRevenue, peakMonth, peakMonthLabel, peakUnits,
+                suggestedOrderMonth, timingText, orderSoon, suggestedRestockQty, seasonalityLabel,
+                indices, uArr));
+        }
+
+        var orderedMatrix = matrix
+            .OrderByDescending(r => r.TotalUnits)
+            .ThenBy(r => r.ProductName)
+            .ToList();
+
+        var selectedIds = request.ProductIds
+            .Where(seriesByProductId.ContainsKey)
+            .Distinct()
+            .Take(5)
+            .ToList();
+
+        if (selectedIds.Count == 0)
+        {
+            var topIds = orderedMatrix
+                .Where(r => r.TotalUnits > 0)
+                .Take(4)
+                .Select(r => r.ProductId)
+                .ToList();
+
+            selectedIds = topIds.Count > 0
+                ? topIds
+                : orderedMatrix.Take(3).Select(r => r.ProductId).ToList();
+        }
+
+        var selectedSeries = selectedIds
+            .Select(id => seriesByProductId[id])
+            .ToList();
+
+        return new ProductTrendsResponse(
+            mode,
+            targetYear,
+            leadTimeDays,
+            availableYears,
+            periods,
+            allOptions,
+            selectedSeries,
+            orderedMatrix);
     }
 }

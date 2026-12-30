@@ -299,6 +299,12 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("ImageUrls")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -358,6 +364,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000001"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Słuchawki nauszne z aktywną redukcją szumów, do 30 h pracy.",
+                            ImageUrl = "/images/products/sluchawki-bezprzewodowe.jpg",
+                            ImageUrls = "[\"/images/products/sluchawki-bezprzewodowe.jpg\"]",
                             IsActive = true,
                             Name = "Słuchawki bezprzewodowe",
                             Price = 349.99m,
@@ -371,6 +379,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000001"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Ekran 6,5\", aparat 50 Mpx, bateria 5000 mAh.",
+                            ImageUrl = "/images/products/smartfon-128gb.jpg",
+                            ImageUrls = "[\"/images/products/smartfon-128gb.jpg\"]",
                             IsActive = true,
                             Name = "Smartfon 128 GB",
                             Price = 1299.00m,
@@ -384,6 +394,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000001"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Szybkie ładowanie laptopów i telefonów.",
+                            ImageUrl = "/images/products/ladowarka-usbc-65w.jpg",
+                            ImageUrls = "[\"/images/products/ladowarka-usbc-65w.jpg\"]",
                             IsActive = true,
                             Name = "Ładowarka USB-C 65 W",
                             Price = 129.90m,
@@ -397,6 +409,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000002"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Zbiór opowiadań Andrzeja Sapkowskiego.",
+                            ImageUrl = "/images/products/wiedzmin-ostatnie-zyczenie.jpg",
+                            ImageUrls = "[\"/images/products/wiedzmin-ostatnie-zyczenie.jpg\"]",
                             IsActive = true,
                             Name = "Wiedźmin. Ostatnie życzenie",
                             Price = 39.90m,
@@ -410,6 +424,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000002"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Podręcznik dobrych praktyk programowania.",
+                            ImageUrl = "/images/products/czysty-kod.jpg",
+                            ImageUrls = "[\"/images/products/czysty-kod.jpg\"]",
                             IsActive = true,
                             Name = "Czysty kod",
                             Price = 89.00m,
@@ -423,6 +439,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000002"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Epopeja narodowa Adama Mickiewicza.",
+                            ImageUrl = "/images/products/pan-tadeusz.jpg",
+                            ImageUrls = "[\"/images/products/pan-tadeusz.jpg\"]",
                             IsActive = true,
                             Name = "Pan Tadeusz",
                             Price = 24.99m,
@@ -436,6 +454,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000003"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Pojemność 1,25 l, funkcja podtrzymania temperatury.",
+                            ImageUrl = "/images/products/ekspres-przelewowy.jpg",
+                            ImageUrls = "[\"/images/products/ekspres-przelewowy.jpg\"]",
                             IsActive = true,
                             Name = "Ekspres przelewowy",
                             Price = 219.00m,
@@ -449,6 +469,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000003"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Łopatka, grabki i sekator w poręcznej torbie.",
+                            ImageUrl = "/images/products/zestaw-narzedzi-ogrodowych.jpg",
+                            ImageUrls = "[\"/images/products/zestaw-narzedzi-ogrodowych.jpg\"]",
                             IsActive = true,
                             Name = "Zestaw narzędzi ogrodowych",
                             Price = 79.50m,
@@ -462,6 +484,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000003"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Regulowana jasność i barwa światła.",
+                            ImageUrl = "/images/products/lampka-biurkowa-led.jpg",
+                            ImageUrls = "[\"/images/products/lampka-biurkowa-led.jpg\"]",
                             IsActive = true,
                             Name = "Lampka biurkowa LED",
                             Price = 99.99m,
@@ -475,6 +499,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000004"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Antypoślizgowa, grubość 6 mm.",
+                            ImageUrl = "/images/products/mata-do-jogi.jpg",
+                            ImageUrls = "[\"/images/products/mata-do-jogi.jpg\"]",
                             IsActive = true,
                             Name = "Mata do jogi",
                             Price = 59.90m,
@@ -488,6 +514,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000004"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Hantle winylowe, para.",
+                            ImageUrl = "/images/products/hantle-2x5kg.jpg",
+                            ImageUrls = "[\"/images/products/hantle-2x5kg.jpg\"]",
                             IsActive = true,
                             Name = "Hantle 2 × 5 kg",
                             Price = 89.90m,
@@ -501,6 +529,8 @@ namespace ShopService.Infrastructure.Persistence.Migrations
                             CategoryId = new Guid("019a5a10-0000-7000-8000-000000000004"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 11, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Bez BPA, z ustnikiem sportowym.",
+                            ImageUrl = "/images/products/bidon-750ml.jpg",
+                            ImageUrls = "[\"/images/products/bidon-750ml.jpg\"]",
                             IsActive = true,
                             Name = "Bidon 750 ml",
                             Price = 19.99m,
@@ -540,6 +570,13 @@ namespace ShopService.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset?>("ProcessedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("integration-event");
 
                     b.HasKey("Id");
 

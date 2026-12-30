@@ -19,6 +19,7 @@ public class Product
     public const int NameMaxLength = 200;
     public const int DescriptionMaxLength = 4000;
     public const int ImageUrlMaxLength = 500;
+    public const int MaxImages = 10;
     public const int PromoCodeMaxLength = 50;
     public const int MinDiscountPercent = 1;
     public const int MaxDiscountPercent = 99;
@@ -39,6 +40,7 @@ public class Product
     public Money Price { get; private set; }
     public int Stock { get; private set; }
     public string? ImageUrl { get; private set; }
+    public IReadOnlyList<string> ImageUrls { get; private set; } = [];
     public bool IsActive { get; private set; }
     public PromotionType PromotionType { get; private set; } = PromotionType.None;
     public int? PromotionDiscountPercent { get; private set; }
@@ -53,7 +55,8 @@ public class Product
     public uint Version { get; private set; }
 
     public static Result<Product> Create(
-        CategoryId categoryId, string name, string? description, Money price, int initialStock, string? imageUrl, bool isActive, DateTimeOffset now)
+        CategoryId categoryId, string name, string? description, Money price, int initialStock, string? imageUrl, bool isActive, DateTimeOffset now,
+        IReadOnlyList<string>? imageUrls = null)
     {
         if (initialStock is < 0 or > MaxStock)
         {
@@ -69,7 +72,7 @@ public class Product
             CreatedAt = now
         };
 
-        var details = product.UpdateDetails(name, description, imageUrl, now);
+        var details = product.UpdateDetails(name, description, imageUrl, now, imageUrls);
         if (!details.IsSuccess)
         {
             return details.Error;
@@ -79,8 +82,8 @@ public class Product
         return priced.IsSuccess ? product : priced.Error;
     }
 
-    /// <summary>Nazwa, opis i obrazek – dane widoczne w katalogu.</summary>
-    public Result UpdateDetails(string name, string? description, string? imageUrl, DateTimeOffset now)
+    /// <summary>Nazwa, opis i obrazki – dane widoczne w katalogu.</summary>
+    public Result UpdateDetails(string name, string? description, string? imageUrl, DateTimeOffset now, IReadOnlyList<string>? imageUrls = null)
     {
         name = name.Trim();
         if (name.Length is 0 or > NameMaxLength)
@@ -94,15 +97,49 @@ public class Product
             return Error.Validation(nameof(Description), $"Opis może mieć najwyżej {DescriptionMaxLength} znaków.");
         }
 
-        imageUrl = string.IsNullOrWhiteSpace(imageUrl) ? null : imageUrl.Trim();
-        if (imageUrl is { Length: > ImageUrlMaxLength })
+        List<string> normalizedImages = [];
+        if (imageUrls is not null)
         {
-            return Error.Validation(nameof(ImageUrl), $"Adres obrazka może mieć najwyżej {ImageUrlMaxLength} znaków.");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var raw in imageUrls)
+            {
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    continue;
+                }
+
+                var trimmed = raw.Trim();
+                if (trimmed.Length > ImageUrlMaxLength)
+                {
+                    return Error.Validation(nameof(ImageUrls), $"Każdy adres obrazka może mieć najwyżej {ImageUrlMaxLength} znaków.");
+                }
+
+                if (seen.Add(trimmed))
+                {
+                    normalizedImages.Add(trimmed);
+                }
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(imageUrl))
+        {
+            var trimmed = imageUrl.Trim();
+            if (trimmed.Length > ImageUrlMaxLength)
+            {
+                return Error.Validation(nameof(ImageUrl), $"Adres obrazka może mieć najwyżej {ImageUrlMaxLength} znaków.");
+            }
+
+            normalizedImages.Add(trimmed);
+        }
+
+        if (normalizedImages.Count > MaxImages)
+        {
+            return Error.Validation(nameof(ImageUrls), $"Produkt może mieć najwyżej {MaxImages} zdjęć.");
         }
 
         Name = name;
         Description = description;
-        ImageUrl = imageUrl;
+        ImageUrls = normalizedImages;
+        ImageUrl = normalizedImages.Count > 0 ? normalizedImages[0] : null;
         UpdatedAt = now;
         return Result.Success();
     }

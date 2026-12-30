@@ -34,6 +34,12 @@ public interface IIntegrationEventPublisher
     void Publish<TEvent>(TEvent integrationEvent) where TEvent : IIntegrationEvent;
 }
 
+/// <summary>Zapisuje wiadomość e-mail w outboxie; zostanie wysłana w tle po zatwierdzeniu transakcji.</summary>
+public interface IEmailService
+{
+    void Enqueue(string to, string subject, string htmlBody, string name = "email");
+}
+
 public interface ICategoryRepository
 {
     Task<IReadOnlyList<CategoryResponse>> GetAllAsync(CancellationToken ct = default);
@@ -103,4 +109,6 @@ public interface IDiscountCodeRepository
 public interface IDashboardQueries
 {
     Task<AdminDashboardResponse> GetAdminDashboardAsync(CancellationToken ct = default);
+
+    Task<ProductTrendsResponse> GetProductTrendsAsync(ProductTrendsRequest request, CancellationToken ct = default);
 }

@@ -1,4 +1,5 @@
 using ShopService.Application.Abstractions;
+using ShopService.Application.Services;
 using ShopService.Domain;
 using ShopService.Domain.Events;
 using Integration = ShopService.Contracts;
@@ -50,6 +51,24 @@ internal sealed class PublishOrderStatusChanged(IIntegrationEventPublisher publi
             domainEvent.PreviousStatus.ToString(),
             domainEvent.NewStatus.ToString(),
             domainEvent.OccurredAt));
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class SendOrderPlacedEmail(OrderEmailSender emails) : IDomainEventHandler<OrderPlaced>
+{
+    public Task HandleAsync(OrderPlaced domainEvent, CancellationToken ct = default)
+    {
+        emails.SendOrderPlaced(domainEvent);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class SendOrderStatusChangedEmail(OrderEmailSender emails) : IDomainEventHandler<OrderStatusChanged>
+{
+    public Task HandleAsync(OrderStatusChanged domainEvent, CancellationToken ct = default)
+    {
+        emails.SendOrderStatusChanged(domainEvent);
         return Task.CompletedTask;
     }
 }

@@ -1,0 +1,72 @@
+@page "/account/resend-confirmation"
+@using System.ComponentModel.DataAnnotations
+@inject IdentityApiClient IdentityApi
+
+<PageTitle>Ponowna wysyłka aktywacji – Sklep</PageTitle>
+
+<div class="row justify-content-center py-4">
+    <div class="col-md-6 col-lg-5 col-xl-4">
+        <div class="card p-4">
+            <h1 class="h3 mb-1">Potwierdzenie e-maila</h1>
+            <p class="text-muted small mb-4">Wyślemy ponownie link aktywacyjny na Twój adres e-mail.</p>
+
+            <ApiErrorAlert Error="_error" />
+
+            @if (_message is not null)
+            {
+                <div class="alert alert-success">@_message</div>
+                <a href="account/login" class="btn btn-primary w-100">Przejdź do logowania</a>
+            }
+            else
+            {
+                <EditForm Model="Input" FormName="resend-confirmation" OnValidSubmit="SubmitAsync" method="post">
+                    <DataAnnotationsValidator />
+                    <div class="mb-3">
+                        <label for="resend-email" class="form-label">Adres e-mail</label>
+                        <InputText id="resend-email" @bind-Value="Input.Email" class="form-control" autocomplete="email" />
+                        <ValidationMessage For="() => Input.Email" />
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Wyślij link aktywacyjny</button>
+                </EditForm>
+
+                <div class="mt-3 pt-3 border-top text-center small">
+                    <a href="account/login">Wróć do logowania</a>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private ApiError? _error;
+    private string? _message;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = null!;
+
+    [SupplyParameterFromForm(FormName = "resend-confirmation")]
+    private EmailModel Input { get; set; } = default!;
+
+    protected override void OnInitialized() => Input ??= new EmailModel();
+
+    private async Task SubmitAsync()
+    {
+        _error = null;
+        var result = await IdentityApi.ResendConfirmationAsync(Input.Email, ClientInfo.From(HttpContext), HttpContext.RequestAborted);
+        if (result.IsSuccess)
+        {
+            _message = result.Value.Message;
+        }
+        else
+        {
+            _error = result.Error;
+        }
+    }
+
+    private sealed class EmailModel
+    {
+        [Required(ErrorMessage = "Adres e-mail jest wymagany.")]
+        [EmailAddress(ErrorMessage = "Nieprawidłowy adres e-mail.")]
+        public string Email { get; set; } = string.Empty;
+    }
+}

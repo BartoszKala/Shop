@@ -79,3 +79,6 @@ Thumbs.db
 .env.*
 appsettings.*.local.json
 *.pfx
+
+# Uploaded product media
+ShopService/src/ShopService.Api/uploads/

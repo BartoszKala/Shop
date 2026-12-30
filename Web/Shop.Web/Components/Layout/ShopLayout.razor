@@ -1,0 +1,160 @@
+@inherits LayoutComponentBase
+
+<div class="shop-shell d-flex flex-column min-vh-100">
+    <div class="store-announcement">
+        Darmowa dostawa od 299 zł &middot; 30 dni na zwrot &middot; Nowa kolekcja 2026
+    </div>
+
+    <header class="store-header sticky-top">
+        <div class="container-xl store-header-inner">
+            <div class="store-header-left d-flex align-items-center gap-3">
+                <a class="store-nav-link d-none d-lg-inline-flex" href="produkty">Kolekcja</a>
+                <a class="store-nav-link store-nav-sale d-none d-lg-inline-flex" href="produkty?promo=true">Promocje</a>
+
+                <form action="/produkty" method="get" class="store-search-form" role="search">
+                    <input type="search"
+                           name="q"
+                           class="store-search-input"
+                           placeholder="Szukaj…"
+                           aria-label="Szukaj produktów" />
+                    <button type="submit" class="store-search-btn" aria-label="Szukaj">
+                        <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14" aria-hidden="true">
+                            <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1 1 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0" />
+                        </svg>
+                    </button>
+                </form>
+            </div>
+
+            <div class="store-header-center">
+                <a class="store-wordmark" href="">MAISON SKLEP</a>
+            </div>
+
+            <div class="store-header-right d-flex align-items-center justify-content-end gap-3">
+                <button type="button"
+                        class="store-icon-link"
+                        onclick="window.shopUi.toggleTheme()"
+                        title="Przełącz tryb jasny / ciemny"
+                        aria-label="Przełącz tryb jasny / ciemny">
+                    &#9680;
+                </button>
+
+                <div class="d-none d-lg-inline-flex align-items-center gap-3">
+                    <AuthorizeView>
+                        <Authorized>
+                            <a class="store-nav-link" href="moje-zamowienia">Zamówienia</a>
+                            <a class="store-nav-link" href="settings">Konto</a>
+                            <form action="/account/logout" method="post" class="d-inline-flex align-items-center m-0">
+                                <AntiforgeryToken />
+                                <button type="submit" class="store-nav-link store-logout-btn">Wyloguj</button>
+                            </form>
+                        </Authorized>
+                        <NotAuthorized>
+                            <a class="store-nav-link" href="account/login" data-enhance-nav="false">Zaloguj</a>
+                            <a class="store-nav-link" href="account/register" data-enhance-nav="false">Rejestracja</a>
+                        </NotAuthorized>
+                    </AuthorizeView>
+                </div>
+
+                <a class="store-nav-link d-inline-flex align-items-center gap-1"
+                   href="ulubione"
+                   aria-label="Ulubione">
+                    <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14" aria-hidden="true">
+                        <path d="m8 2.748-.717-.737C5.6.281 2.514.878 1.4 3.053c-.523 1.023-.641 2.5.314 4.385.92 1.815 2.834 3.989 6.286 6.357 3.452-2.368 5.365-4.542 6.286-6.357.955-1.886.838-3.362.314-4.385C13.486.878 10.4.28 8.717 2.01zM8 15C-7.333 4.868 3.279-3.04 7.824 1.143q.09.083.176.171a3 3 0 0 1 .176-.17C12.72-3.042 23.333 4.867 8 15" />
+                    </svg>
+                    <span class="d-none d-xl-inline">Ulubione</span>
+                    <span>(<span data-fav-count>0</span>)</span>
+                </a>
+
+                <a class="store-nav-link d-inline-flex align-items-center gap-1"
+                   href="koszyk"
+                   aria-label="Koszyk">
+                    <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14" aria-hidden="true">
+                        <path d="M8 1a2.5 2.5 0 0 1 2.5 2.5V4h-5v-.5A2.5 2.5 0 0 1 8 1m3.5 3v-.5a3.5 3.5 0 1 0-7 0V4H1v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4zM2 5h12v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
+                    </svg>
+                    <span class="d-none d-sm-inline">Koszyk</span>
+                    <span>(<span data-cart-count>0</span>)</span>
+                </a>
+            </div>
+
+            <div class="store-mobile-account d-flex d-lg-none align-items-center justify-content-between gap-3">
+                <AuthorizeView>
+                    <Authorized>
+                        <div class="d-flex align-items-center gap-3">
+                            <a class="store-nav-link" href="moje-zamowienia">Zamówienia</a>
+                            <a class="store-nav-link" href="settings">Konto</a>
+                        </div>
+                        <form action="/account/logout" method="post" class="d-inline-flex align-items-center m-0">
+                            <AntiforgeryToken />
+                            <button type="submit" class="store-nav-link store-logout-btn">Wyloguj</button>
+                        </form>
+                    </Authorized>
+                    <NotAuthorized>
+                        <div class="d-flex align-items-center gap-3">
+                            <a class="store-nav-link" href="account/login" data-enhance-nav="false">Zaloguj</a>
+                            <a class="store-nav-link" href="account/register" data-enhance-nav="false">Załóż konto</a>
+                        </div>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
+        </div>
+
+        <ShopCategoryBar />
+    </header>
+
+    <main class="flex-grow-1">
+        <div class="container-xl py-3 py-md-5">
+            @Body
+        </div>
+    </main>
+
+    <footer class="store-footer mt-auto">
+        <div class="container-xl py-5">
+            <div class="row g-4 pb-4 border-bottom store-footer-divider">
+                <div class="col-lg-5">
+                    <div class="store-footer-brand mb-2">MAISON SKLEP</div>
+                    <p class="store-footer-text mb-0">
+                        Wyselekcjonowana kolekcja i ponadczasowy minimalizm. Przejrzyste ceny, aktualne stany magazynowe i pełna kontrola nad Twoim kontem.
+                    </p>
+                </div>
+                <div class="col-6 col-md-4 col-lg-2 offset-lg-1">
+                    <div class="store-footer-heading mb-3">Kolekcja</div>
+                    <ul class="list-unstyled store-footer-list mb-0">
+                        <li><a href="produkty">Wszystkie produkty</a></li>
+                        <li><a href="produkty?promo=true">Wyprzedaż i kody</a></li>
+                        <li><a href="ulubione">Ulubione</a></li>
+                        <li><a href="koszyk">Koszyk</a></li>
+                    </ul>
+                </div>
+                <div class="col-6 col-md-4 col-lg-2">
+                    <div class="store-footer-heading mb-3">Klient</div>
+                    <ul class="list-unstyled store-footer-list mb-0">
+                        <li><a href="moje-zamowienia">Moje zamówienia</a></li>
+                        <li><a href="settings">Ustawienia konta</a></li>
+                        <li><a href="account/login" data-enhance-nav="false">Logowanie</a></li>
+                    </ul>
+                </div>
+                <div class="col-12 col-md-4 col-lg-2">
+                    <div class="store-footer-heading mb-3">Prywatność</div>
+                    <ul class="list-unstyled store-footer-list mb-0">
+                        <li><a href="settings?tab=privacy">Zgody i RODO</a></li>
+                        <li><a href="settings?tab=security">Bezpieczeństwo 2FA</a></li>
+                        <li><a href="settings?tab=sessions">Aktywne sesje</a></li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="pt-4 d-flex flex-wrap justify-content-between align-items-center gap-2 store-footer-copy">
+                <span>&copy; 2026 MAISON SKLEP. Wszelkie prawa zastrzeżone.</span>
+                <span>Warszawa &middot; Polska</span>
+            </div>
+        </div>
+    </footer>
+
+    <div id="shop-toast-host" class="shop-toast-host" aria-live="polite" aria-atomic="true"></div>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Wystąpił nieoczekiwany błąd.
+    <a href="." class="reload">Odśwież</a>
+    <span class="dismiss">🗙</span>
+</div>

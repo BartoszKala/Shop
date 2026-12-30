@@ -22,6 +22,44 @@ public sealed class OrderService(
     public Task<Result<PlacedOrder>> PlaceAsync(PlaceOrderRequest request, string? idempotencyKey, CancellationToken ct) =>
         PlaceCoreAsync(request, currentUser.Email, idempotencyKey, Money.Zero, adminDiscountReason: null, ct);
 
+    public async Task<Result<OrderPreviewResponse>> PreviewAsync(OrderPreviewRequest request, CancellationToken ct)
+    {
+        if (request.Items.Any(i => i is null))
+        {
+            return Error.Validation("Items", "Lista pozycji zawiera pusty element.");
+        }
+
+        var quantities = request.Items
+            .GroupBy(i => i.ProductId)
+            .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
+
+        var found = await products.FindManyAsync(quantities.Keys, ct);
+        if (found.Count != quantities.Count)
+        {
+            return OrderErrors.ProductUnavailable;
+        }
+
+        var normalizedCodes = Order.NormalizeCodes(request.PromoCode, request.PromoCodes);
+        var vouchers = normalizedCodes.Count > 0
+            ? await discountCodes.FindByCodesAsync(normalizedCodes, ct)
+            : [];
+
+        var lines = found.Select(p => new OrderLine(p, quantities[p.Id])).ToList();
+        var quote = Order.Quote(currentUser.Email, lines, timeProvider.GetUtcNow(), promoCode: null, normalizedCodes, vouchers);
+        if (!quote.IsSuccess)
+        {
+            return quote.Error;
+        }
+
+        var q = quote.Value;
+        return new OrderPreviewResponse(
+            q.Items.Select(i => new OrderItemResponse(i.ProductId, i.ProductName, i.UnitPrice.Amount, i.Quantity, i.LineTotal.Amount)).ToList(),
+            q.AppliedPromoCodes,
+            q.Subtotal.Amount,
+            q.PromoDiscount.Amount,
+            q.Total.Amount);
+    }
+
     public async Task<Result<PlacedOrder>> AdminPlaceAsync(
         AdminPlaceOrderRequest request, string? idempotencyKey, CancellationToken ct)
     {
@@ -119,6 +157,29 @@ public sealed class OrderService(
         await orders.FindAsync(id, ct) is { } order && order.UserId == currentUser.UserId
             ? OrderResponse.From(order)
             : OrderErrors.NotFound;
+
+    public async Task<Result<OrderResponse>> CancelMineAsync(OrderId id, CancellationToken ct)
+    {
+        var order = await orders.FindAsync(id, ct);
+        if (order is null || order.UserId != currentUser.UserId)
+        {
+            return OrderErrors.NotFound;
+        }
+
+        if (order.Status != OrderStatus.New)
+        {
+            return Error.Conflict("order.cancel_not_allowed", "Można anulować tylko zamówienie w statusie Nowe.");
+        }
+
+        var result = order.Cancel(timeProvider.GetUtcNow());
+        if (!result.IsSuccess)
+        {
+            return result.Error;
+        }
+
+        var saved = await unitOfWork.SaveChangesAsync(ct);
+        return saved.IsSuccess ? OrderResponse.From(order) : saved.Error;
+    }
 
     public Task<PagedResponse<OrderSummary>> SearchAsync(OrderSearchRequest request, CancellationToken ct) =>
         orders.SearchAsync(null, request.Status, request, request.Search, request.Sort, ct);

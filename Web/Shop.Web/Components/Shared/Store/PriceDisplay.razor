@@ -1,0 +1,55 @@
+@* Eleganckie wyświetlanie ceny w typografii editorial *@
+<div class="d-flex flex-wrap align-items-baseline gap-2">
+    <span class="@PriceClass store-price @(HasActiveTimedPromo ? "store-price-sale" : null)">
+        @Format.Price(EffectivePrice)
+    </span>
+
+    @if (HasActiveTimedPromo)
+    {
+        <span class="store-price-old">@Format.Price(Price)</span>
+        @if (PromotionDiscountPercent is > 0)
+        {
+            <span class="store-price-chip">-@PromotionDiscountPercent%</span>
+        }
+    }
+    else if (PromotionType == PromotionType.PromoCode && PromotionDiscountPercent is > 0 && IsPromoWindowActive)
+    {
+        <span class="store-price-chip">Kod -@PromotionDiscountPercent%</span>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public decimal Price { get; set; }
+
+    [Parameter, EditorRequired]
+    public decimal EffectivePrice { get; set; }
+
+    [Parameter]
+    public PromotionType PromotionType { get; set; }
+
+    [Parameter]
+    public int? PromotionDiscountPercent { get; set; }
+
+    [Parameter]
+    public DateTimeOffset? PromotionStartsAt { get; set; }
+
+    [Parameter]
+    public DateTimeOffset? PromotionEndsAt { get; set; }
+
+    [Parameter]
+    public string PriceClass { get; set; } = "fs-6";
+
+    private bool HasActiveTimedPromo => EffectivePrice < Price;
+
+    private bool IsPromoWindowActive
+    {
+        get
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (PromotionStartsAt.HasValue && now < PromotionStartsAt.Value) return false;
+            if (PromotionEndsAt.HasValue && now > PromotionEndsAt.Value) return false;
+            return true;
+        }
+    }
+}

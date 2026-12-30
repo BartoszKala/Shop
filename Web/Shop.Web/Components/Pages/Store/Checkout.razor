@@ -1,0 +1,356 @@
+@page "/zamowienie"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject CartService CartState
+@inject CustomerOrdersApiClient OrdersApi
+@inject AuthenticationStateProvider AuthState
+@inject NavigationManager Navigation
+
+<PageTitle>Składanie zamówienia – Sklep</PageTitle>
+
+<Breadcrumbs Items="_breadcrumbs" />
+
+<h1 class="mb-4">Składanie zamówienia</h1>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_stockConflict)
+{
+    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <span>Co najmniej jeden produkt w koszyku zmienił dostępność. Wróć do koszyka, aby zaktualizować ilości.</span>
+        <a href="koszyk" class="btn btn-sm btn-outline-dark">Wróć do koszyka</a>
+    </div>
+}
+
+@if (_loading)
+{
+    <div class="card p-4 placeholder-glow">
+        <span class="placeholder col-6 mb-3"></span>
+        <span class="placeholder col-10 mb-2"></span>
+        <span class="placeholder col-8"></span>
+    </div>
+}
+else if (_items.Count == 0)
+{
+    <div class="card p-5 text-center">
+        <h2 class="h4 mb-2">Twój koszyk jest pusty</h2>
+        <p class="text-muted mb-4">Dodaj produkty do koszyka przed przejściem do zamówienia.</p>
+        <div>
+            <a href="produkty" class="btn btn-primary">Przeglądaj katalog</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="row g-4 align-items-start">
+        <div class="col-lg-7">
+            <div class="card p-4">
+                <h2 class="h5 mb-3">Adres dostawy</h2>
+
+                @if (_prefilledFromLastOrder)
+                {
+                    <div class="alert alert-info py-2 small mb-3">
+                        Podpowiedzieliśmy adres z Twojego ostatniego zamówienia. Możesz go dowolnie zmienić.
+                    </div>
+                }
+
+                <EditForm EditContext="_editContext" OnValidSubmit="SubmitOrderAsync">
+                    <DataAnnotationsValidator />
+                    <ServerValidation @ref="_validation" />
+
+                    <div class="mb-3">
+                        <label for="recipient" class="form-label">Imię i nazwisko / Odbiorca</label>
+                        <InputText id="recipient" @bind-Value="_form.Recipient" class="form-control" autocomplete="name" />
+                        <ValidationMessage For="() => _form.Recipient" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="street" class="form-label">Ulica i numer domu / mieszkania</label>
+                        <InputText id="street" @bind-Value="_form.Street" class="form-control" autocomplete="street-address" />
+                        <ValidationMessage For="() => _form.Street" />
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-sm-4">
+                            <label for="postalCode" class="form-label">Kod pocztowy</label>
+                            <input id="postalCode"
+                                   type="text"
+                                   inputmode="numeric"
+                                   maxlength="6"
+                                   placeholder="00-000"
+                                   autocomplete="postal-code"
+                                   data-postal-code
+                                   class="form-control @_editContext.FieldCssClass(FieldIdentifier.Create(() => _form.PostalCode))"
+                                   value="@_form.PostalCode"
+                                   @oninput="OnPostalCodeInput" />
+                            <ValidationMessage For="() => _form.PostalCode" />
+                        </div>
+                        <div class="col-sm-8">
+                            <label for="city" class="form-label">Miasto</label>
+                            <InputText id="city" @bind-Value="_form.City" class="form-control" autocomplete="address-level2" />
+                            <ValidationMessage For="() => _form.City" />
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="phone" class="form-label">Numer telefonu</label>
+                        <InputText id="phone" @bind-Value="_form.Phone" class="form-control" placeholder="+48 600 000 000" autocomplete="tel" />
+                        <ValidationMessage For="() => _form.Phone" />
+                    </div>
+
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-3 border-top">
+                        <a href="koszyk" class="btn btn-outline-secondary">&larr; Wróć do koszyka</a>
+                        <button type="submit"
+                                class="btn btn-primary btn-lg px-4"
+                                disabled="@(_submitting || _preview is null)">
+                            @(_submitting ? "Składanie zamówienia…" : "Zamawiam i płacę później")
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card p-4 mb-3">
+                <h2 class="h5 mb-3">Kody promocyjne</h2>
+                <div class="input-group input-group-sm mb-2">
+                    <input type="text"
+                           class="form-control text-uppercase"
+                           placeholder="Wpisz kod rabatowy"
+                           aria-label="Kod rabatowy"
+                           @bind="_newCode"
+                           @bind:event="oninput"
+                           maxlength="50"
+                           disabled="@(_submitting || _promoCodes.Count >= CartService.MaxPromoCodes)" />
+                    <button type="button"
+                            class="btn btn-outline-primary"
+                            disabled="@(_submitting || string.IsNullOrWhiteSpace(_newCode) || _promoCodes.Count >= CartService.MaxPromoCodes)"
+                            @onclick="AddCodeAsync">
+                        Dodaj
+                    </button>
+                </div>
+
+                @if (_promoCodes.Count > 0)
+                {
+                    <div class="d-flex flex-wrap gap-2 mt-2">
+                        @foreach (var promoCode in _promoCodes)
+                        {
+                            <span class="promo-code-chip">
+                                @promoCode
+                                <button type="button"
+                                        class="trend-chip-remove"
+                                        aria-label="@($"Usuń kod {promoCode}")"
+                                        disabled="@_submitting"
+                                        @onclick="() => RemoveCodeAsync(promoCode)">
+                                    &times;
+                                </button>
+                            </span>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (_preview is not null)
+            {
+                <div class="store-summary-panel">
+                    <div class="editorial-eyebrow mb-1">Zamówienie</div>
+                    <h2 class="editorial-heading h4 mb-3">Podsumowanie zamówienia</h2>
+
+                    <ul class="list-group list-group-flush mb-3">
+                        @foreach (var item in _preview.Items)
+                        {
+                            <li class="list-group-item px-0 d-flex justify-content-between align-items-start gap-2">
+                                <div>
+                                    <div class="fw-semibold small">@item.ProductName</div>
+                                    <div class="text-muted small">@item.Quantity &times; @Format.Price(item.UnitPrice)</div>
+                                </div>
+                                <span class="fw-semibold small text-nowrap">@Format.Price(item.LineTotal)</span>
+                            </li>
+                        }
+                    </ul>
+
+                    <dl class="row mb-0 small">
+                        <dt class="col-7 text-muted fw-normal">Suma częściowa</dt>
+                        <dd class="col-5 text-end">@Format.Price(_preview.Subtotal)</dd>
+
+                        @if (_preview.PromoDiscount > 0)
+                        {
+                            <dt class="col-7 text-success fw-normal">Rabat z kodów</dt>
+                            <dd class="col-5 text-end text-success">&minus;@Format.Price(_preview.PromoDiscount)</dd>
+                        }
+
+                        <dt class="col-7 pt-2 border-top fs-6">Do zapłaty</dt>
+                        <dd class="col-5 pt-2 border-top text-end fs-5 fw-bold">@Format.Price(_preview.Total)</dd>
+                    </dl>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly IReadOnlyList<Breadcrumbs.Crumb> _breadcrumbs =
+    [
+        new("Strona główna", "/"),
+        new("Koszyk", "/koszyk"),
+        new("Zamówienie")
+    ];
+
+    private readonly CustomerCheckoutForm _form = new();
+    private EditContext _editContext = null!;
+    private ServerValidation? _validation;
+    private bool _loading = true;
+    private bool _submitting;
+    private bool _stockConflict;
+    private bool _prefilledFromLastOrder;
+    private ApiError? _error;
+    private List<CartOrderLine> _items = [];
+    private List<string> _promoCodes = [];
+    private OrderPreviewDto? _preview;
+    private string _newCode = string.Empty;
+    private string _idempotencyKey = Guid.NewGuid().ToString("N");
+
+    protected override void OnInitialized() => _editContext = new EditContext(_form);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var snapshot = await CartState.GetAsync();
+        _items = snapshot.Items.Select(i => new CartOrderLine(i.ProductId, i.Quantity)).ToList();
+        _promoCodes = [.. snapshot.PromoCodes];
+
+        if (_items.Count == 0)
+        {
+            _loading = false;
+            return;
+        }
+
+        await Task.WhenAll(RefreshPreviewAsync(), PrefillAddressAsync());
+        _loading = false;
+    }
+
+    private async Task PrefillAddressAsync()
+    {
+        var history = await OrdersApi.GetMyOrdersAsync(1, 1);
+        if (history.IsSuccess && history.Value.Items.Count > 0)
+        {
+            var lastOrder = await OrdersApi.GetMyOrderAsync(history.Value.Items[0].Id);
+            if (lastOrder.IsSuccess)
+            {
+                var addr = lastOrder.Value.ShippingAddress;
+                _form.Recipient = addr.Recipient;
+                _form.Street = addr.Street;
+                _form.PostalCode = FormatPostalCode(addr.PostalCode);
+                _form.City = addr.City;
+                _form.Phone = addr.Phone;
+                _prefilledFromLastOrder = true;
+                return;
+            }
+        }
+
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        var name = user.FindFirst(ShopClaims.Name)?.Value;
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            _form.Recipient = name;
+        }
+    }
+
+    private void OnPostalCodeInput(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString() ?? string.Empty;
+        _form.PostalCode = FormatPostalCode(raw, keepTrailingDash: raw.EndsWith('-'));
+        _editContext.NotifyFieldChanged(FieldIdentifier.Create(() => _form.PostalCode));
+    }
+
+    private static string FormatPostalCode(string? input, bool keepTrailingDash = false)
+    {
+        if (string.IsNullOrEmpty(input)) return string.Empty;
+        Span<char> digits = stackalloc char[5];
+        var count = 0;
+        foreach (var ch in input)
+        {
+            if (char.IsAsciiDigit(ch))
+            {
+                digits[count++] = ch;
+                if (count == 5) break;
+            }
+        }
+        if (count > 2)
+        {
+            return $"{new string(digits[..2])}-{new string(digits[2..count])}";
+        }
+        if (count == 2 && keepTrailingDash)
+        {
+            return $"{new string(digits[..2])}-";
+        }
+        return new string(digits[..count]);
+    }
+
+    private async Task RefreshPreviewAsync()
+    {
+        _error = null;
+        _stockConflict = false;
+        var result = await OrdersApi.PreviewOrderAsync(_items, _promoCodes);
+        if (result.IsSuccess)
+        {
+            _preview = result.Value;
+        }
+        else
+        {
+            _preview = null;
+            _error = result.Error;
+            _stockConflict = result.Error.Status == StatusCodes.Status409Conflict;
+        }
+    }
+
+    private async Task AddCodeAsync()
+    {
+        var code = _newCode.Trim().ToUpperInvariant();
+        if (code.Length == 0 || _promoCodes.Contains(code, StringComparer.OrdinalIgnoreCase))
+        {
+            _newCode = string.Empty;
+            return;
+        }
+
+        _promoCodes.Add(code);
+        _newCode = string.Empty;
+        _idempotencyKey = Guid.NewGuid().ToString("N");
+        await CartState.SetPromoCodesAsync(_promoCodes);
+        await RefreshPreviewAsync();
+    }
+
+    private async Task RemoveCodeAsync(string code)
+    {
+        _promoCodes.RemoveAll(c => string.Equals(c, code, StringComparison.OrdinalIgnoreCase));
+        _idempotencyKey = Guid.NewGuid().ToString("N");
+        await CartState.SetPromoCodesAsync(_promoCodes);
+        await RefreshPreviewAsync();
+    }
+
+    private async Task SubmitOrderAsync()
+    {
+        if (_submitting || _items.Count == 0) return;
+
+        _error = null;
+        _stockConflict = false;
+        _submitting = true;
+        try
+        {
+            var result = await OrdersApi.PlaceOrderAsync(_form, _items, _promoCodes, _idempotencyKey);
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                _stockConflict = result.Error.Status == StatusCodes.Status409Conflict;
+                _validation?.Display(result.Error);
+                return;
+            }
+
+            await CartState.ClearAsync();
+            Navigation.NavigateTo($"zamowienie/potwierdzenie/{result.Value.Id}");
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}

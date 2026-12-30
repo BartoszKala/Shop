@@ -39,27 +39,14 @@ public sealed class OrdersController(OrderService orderService) : ControllerBase
         return isReplay ? Ok(order) : CreatedAtAction(nameof(Get), new { id = order.Id }, order);
     }
 
-    /// <summary>Historia zamówień zalogowanego użytkownika.</summary>
-    [HttpPost]
-    [ProducesResponseType<OrderResponse>(StatusCodes.Status201Created)]
-    [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+    [HttpPost("preview")]
+    [ProducesResponseType<OrderPreviewResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<OrderResponse>> Place(
-        AdminPlaceOrderRequest request,
-        [FromHeader(Name = OrdersController.IdempotencyKeyHeader)] string? idempotencyKey,
-        CancellationToken ct)
-    {
-        var result = await orderService.AdminPlaceAsync(request, idempotencyKey, ct);
-        if (!result.IsSuccess)
-        {
-            return this.ToProblem(result.Error);
-        }
+    public async Task<ActionResult<OrderPreviewResponse>> Preview(OrderPreviewRequest request, CancellationToken ct) =>
+        this.ToActionResult(await orderService.PreviewAsync(request, ct));
 
-        var (order, isReplay) = result.Value;
-        return isReplay ? Ok(order) : CreatedAtAction(nameof(Get), new { id = order.Id }, order);
-    }
-
+    /// <summary>Historia zamówień zalogowanego użytkownika.</summary>
     [HttpGet]
     [ProducesResponseType<PagedResponse<OrderSummary>>(StatusCodes.Status200OK)]
     public async Task<PagedResponse<OrderSummary>> GetMine([FromQuery] PageRequest page, CancellationToken ct) =>
@@ -70,6 +57,13 @@ public sealed class OrdersController(OrderService orderService) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<OrderResponse>> Get(OrderId id, CancellationToken ct) =>
         this.ToActionResult(await orderService.GetMineAsync(id, ct));
+
+    [HttpPost("{id:guid}/cancel")]
+    [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<OrderResponse>> CancelMine(OrderId id, CancellationToken ct) =>
+        this.ToActionResult(await orderService.CancelMineAsync(id, ct));
 }
 
 /// <summary>Obsługa zamówień przez administratora: <c>New → Paid → Shipped → Delivered</c>, anulowanie z New lub Paid.</summary>

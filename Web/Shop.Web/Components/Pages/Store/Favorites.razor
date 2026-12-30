@@ -1,0 +1,292 @@
+@page "/ulubione"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject FavoritesService FavoritesState
+@inject CartService CartState
+@inject CatalogApiClient CatalogApi
+
+<PageTitle>Ulubione – MAISON SKLEP</PageTitle>
+
+<Breadcrumbs Items="_breadcrumbs" />
+
+<header class="pb-4 mb-4 border-bottom d-flex flex-wrap justify-content-between align-items-end gap-3">
+    <div>
+        <div class="editorial-eyebrow mb-1">Lista życzeń</div>
+        <h1 class="display-6 mb-0">Ulubione produkty</h1>
+    </div>
+
+    @if (_items.Count > 0)
+    {
+        <div class="d-flex flex-wrap gap-2">
+            @if (AvailableItems.Any())
+            {
+                <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="AddAllAvailableToCartAsync">
+                    Dodaj dostępne do koszyka
+                </button>
+            }
+            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="ClearFavoritesAsync">
+                Wyczyść ulubione
+            </button>
+        </div>
+    }
+</header>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_loading)
+{
+    <div class="row g-4">
+        @for (var i = 0; i < 4; i++)
+        {
+            <div class="col-6 col-lg-3">
+                <div class="placeholder-glow">
+                    <span class="placeholder col-12 mb-3" style="aspect-ratio: 3/4;"></span>
+                    <span class="placeholder col-8 mb-2"></span>
+                    <span class="placeholder col-4"></span>
+                </div>
+            </div>
+        }
+    </div>
+}
+else if (_items.Count == 0)
+{
+    <div class="card p-5 text-center">
+        <div class="editorial-eyebrow mb-2">Lista życzeń</div>
+        <h2 class="editorial-heading h3 mb-2">Twoja lista ulubionych jest pusta</h2>
+        <p class="text-muted mb-4">Zapisz wybrane produkty klikając serce na karcie produktu, aby łatwo do nich wrócić.</p>
+        <div>
+            <a href="produkty" class="btn btn-primary">Odkryj kolekcję</a>
+        </div>
+    </div>
+}
+else
+{
+    @if (HasUnavailable)
+    {
+        <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+            <span>Część zapisanych produktów została wycofana z oferty lub jest niedostępna.</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="RemoveUnavailableAsync">
+                Usuń niedostępne
+            </button>
+        </div>
+    }
+
+    <div class="row g-3 g-md-4">
+        @foreach (var item in _items)
+        {
+            <div class="col-6 col-md-4 col-lg-3">
+                @if (item.Product is null)
+                {
+                    <article class="store-product-card">
+                        <div class="store-product-media d-flex align-items-center justify-content-center p-3 text-center">
+                            <div class="small text-muted">
+                                Produkt niedostępny<br />
+                                <span class="font-monospace opacity-75">@item.ProductId.ToString()[..8]</span>
+                            </div>
+                        </div>
+                        <div class="store-product-info">
+                            <div class="store-product-category">Wycofany z oferty</div>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-danger mt-2"
+                                    disabled="@_busy"
+                                    @onclick="() => RemoveAsync(item.ProductId)">
+                                Usuń z ulubionych
+                            </button>
+                        </div>
+                    </article>
+                }
+                else
+                {
+                    var p = item.Product;
+                    <article class="store-product-card">
+                        <div class="store-product-media">
+                            <a href="@($"produkt/{p.Id}")" class="d-block w-100 h-100 text-decoration-none">
+                                <ProductImage ImageUrl="@p.ImageUrl" Alt="@p.Name" CssClass="store-product-img" />
+                            </a>
+
+                            @if (p.EffectivePrice < p.Price && p.PromotionDiscountPercent is > 0)
+                            {
+                                <span class="store-product-tag is-sale">-@p.PromotionDiscountPercent%</span>
+                            }
+                            else if (p.PromotionType == PromotionType.PromoCode && p.PromotionDiscountPercent is > 0)
+                            {
+                                <span class="store-product-tag">Kod -@p.PromotionDiscountPercent%</span>
+                            }
+                        </div>
+
+                        <div class="store-product-info">
+                            <div class="store-product-category text-truncate">@p.CategoryName</div>
+                            <h3 class="store-product-title mb-0">
+                                <a href="@($"produkt/{p.Id}")" class="text-decoration-none">@p.Name</a>
+                            </h3>
+
+                            <div class="mt-1">
+                                <PriceDisplay Price="@p.Price"
+                                              EffectivePrice="@p.EffectivePrice"
+                                              PromotionType="@p.PromotionType"
+                                              PromotionDiscountPercent="@p.PromotionDiscountPercent"
+                                              PromotionStartsAt="@p.PromotionStartsAt"
+                                              PromotionEndsAt="@p.PromotionEndsAt" />
+                            </div>
+
+                            <div class="mt-1">
+                                <StockBadge Stock="@p.Stock" />
+                            </div>
+
+                            <div class="d-grid gap-2 mt-2">
+                                <button type="button"
+                                        class="btn btn-sm btn-primary"
+                                        disabled="@(_busy || p.Stock <= 0)"
+                                        @onclick="() => AddToCartAsync(p)">
+                                    @(p.Stock > 0 ? "Dodaj do koszyka" : "Wyprzedany")
+                                </button>
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-secondary"
+                                        disabled="@_busy"
+                                        @onclick="() => RemoveAsync(p.Id)">
+                                    Usuń
+                                </button>
+                            </div>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </div>
+}
+
+<ConfirmDialog @ref="_dialog" />
+
+@code {
+    private static readonly IReadOnlyList<Breadcrumbs.Crumb> _breadcrumbs =
+    [
+        new("Strona główna", "/"),
+        new("Ulubione")
+    ];
+
+    private ConfirmDialog? _dialog;
+    private bool _loading = true;
+    private bool _busy;
+    private ApiError? _error;
+    private List<FavoriteItemVm> _items = [];
+
+    private bool HasUnavailable => _items.Any(i => i.Product is null);
+    private IEnumerable<ProductDto> AvailableItems => _items.Where(i => i.Product is { Stock: > 0 }).Select(i => i.Product!);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        var ids = await FavoritesState.GetAsync();
+        if (ids.Count == 0)
+        {
+            _items = [];
+            _loading = false;
+            return;
+        }
+
+        var tasks = ids.Select(async id =>
+        {
+            var res = await CatalogApi.GetProductAsync(id);
+            if (!res.IsSuccess && res.Error.Status != StatusCodes.Status404NotFound)
+            {
+                _error ??= res.Error;
+            }
+
+            return new FavoriteItemVm(id, res.IsSuccess ? res.Value : null);
+        });
+
+        _items = (await Task.WhenAll(tasks)).ToList();
+        _loading = false;
+    }
+
+    private async Task AddToCartAsync(ProductDto product)
+    {
+        _busy = true;
+        try
+        {
+            await CartState.AddAsync(product.Id, 1, product.Name, product.Stock);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task AddAllAvailableToCartAsync()
+    {
+        _busy = true;
+        try
+        {
+            foreach (var p in AvailableItems.Take(CartService.MaxLines))
+            {
+                await CartState.AddAsync(p.Id, 1, p.Name, p.Stock);
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RemoveAsync(Guid productId)
+    {
+        _busy = true;
+        try
+        {
+            await FavoritesState.RemoveAsync(productId);
+            _items.RemoveAll(i => i.ProductId == productId);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RemoveUnavailableAsync()
+    {
+        var ids = _items.Where(i => i.Product is null).Select(i => i.ProductId).ToList();
+        if (ids.Count == 0) return;
+
+        _busy = true;
+        try
+        {
+            await FavoritesState.RemoveManyAsync(ids);
+            _items.RemoveAll(i => ids.Contains(i.ProductId));
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ClearFavoritesAsync()
+    {
+        if (_dialog is null || !await _dialog.ConfirmAsync(
+                "Wyczyścić listę ulubionych?",
+                "Wszystkie zapisane produkty zostaną usunięte z listy ulubionych.",
+                confirmText: "Wyczyść ulubione",
+                tone: DialogTone.Warning))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await FavoritesState.ClearAsync();
+            _items.Clear();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed record FavoriteItemVm(Guid ProductId, ProductDto? Product);
+}

@@ -5,8 +5,9 @@ Aplikacja sklepu w architekturze mikroserwisów: .NET 10, Blazor Web App, Postgr
 | Część | Stan | Opis |
 |---|---|---|
 | [IdentityService](IdentityService/README.md) | gotowy | konta, logowanie, 2FA, role, JWT, RODO, panel admina użytkowników |
-| [ShopService](ShopService/README.md) (Shop API) | wstępna wersja | katalog, wyszukiwanie, zamówienia, panel admina katalogu i zamówień |
-| [Shop.Web](Web/Shop.Web/README.md) (Blazor) | panel admina gotowy, część kliencka do zrobienia | logowanie, panel administratora (kategorie, produkty, zamówienia) |
+| [ShopService](ShopService/README.md) (Shop API) | gotowy | katalog, wyszukiwanie, promocje, kody rabatowe, zamówienia, trendy |
+| [Shop.Web](Web/Shop.Web/README.md) (Blazor) | gotowy | sklep dla klientów: katalog, wyszukiwarka, ulubione, koszyk, zamówienia, konto, RODO |
+| `Shop.Admin` (Blazor) | gotowy | odseparowany panel właściciela (`https://localhost:7200`): rola Admin, allowlista IP, sesje Strict |
 
 ## Uruchomienie
 
@@ -34,7 +35,8 @@ Testy integracyjne uruchamiają PostgreSQL w kontenerze (Testcontainers), więc 
 Aspire/               Shop.AppHost (orkiestracja lokalna), Shop.ServiceDefaults (OpenTelemetry, health checks, resilience)
 IdentityService/      mikroserwis tożsamości (Clean Architecture)
 ShopService/          Shop API: produkty, kategorie, zamówienia (ten sam układ warstw)
-Web/Shop.Web/         Blazor Web App (Interactive Server): sklep i panel administratora
+Web/Shop.Web/         Blazor Web App: sklep dla klientów (https://localhost:7100)
+Web/Shop.Admin/       Blazor Web App: odseparowany panel właściciela (https://localhost:7200)
 Directory.Build.props wspólne ustawienia: net10.0, nullable, ostrzeżenia = błędy, audyt pakietów NuGet
 Directory.Packages.props  wersje wszystkich pakietów w jednym miejscu (Central Package Management)
 global.json           wersja SDK i Microsoft.Testing.Platform dla `dotnet test`

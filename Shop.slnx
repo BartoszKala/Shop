@@ -28,6 +28,7 @@
   </Folder>
   <Folder Name="/Web/">
     <Project Path="Web/Shop.Web/Shop.Web.csproj" />
+    <Project Path="Web/Shop.Admin/Shop.Admin.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

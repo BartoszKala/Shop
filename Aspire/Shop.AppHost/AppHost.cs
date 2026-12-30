@@ -12,18 +12,51 @@ var messaging = builder.AddRabbitMQ("messaging")
     .WithDataVolume("shop-rabbitmq-data")
     .WithLifetime(ContainerLifetime.Persistent);
 
-var mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "v1.24")
-    .WithHttpEndpoint(targetPort: 8025, name: "ui")
-    .WithEndpoint(targetPort: 1025, name: "smtp", scheme: "tcp");
-var smtp = mailpit.GetEndpoint("smtp");
+var customSmtpHost = builder.Configuration["Smtp:Host"];
+var useCustomSmtp = !string.IsNullOrWhiteSpace(customSmtpHost);
+
+IResourceBuilder<ContainerResource>? mailpit = null;
+EndpointReference? mailpitSmtp = null;
+if (!useCustomSmtp)
+{
+    mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "v1.24")
+        .WithHttpEndpoint(targetPort: 8025, name: "ui")
+        .WithEndpoint(targetPort: 1025, name: "smtp", scheme: "tcp");
+    mailpitSmtp = mailpit.GetEndpoint("smtp");
+}
+
+void ConfigureSmtp(IResourceBuilder<ProjectResource> project)
+{
+    if (useCustomSmtp)
+    {
+        project
+            .WithEnvironment("Smtp__Host", customSmtpHost!)
+            .WithEnvironment("Smtp__Port", builder.Configuration["Smtp:Port"] ?? "587")
+            .WithEnvironment("Smtp__Security", builder.Configuration["Smtp:Security"] ?? "StartTls");
+
+        foreach (var key in new[] { "UserName", "Password", "FromAddress", "FromName" })
+        {
+            var value = builder.Configuration[$"Smtp:{key}"];
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                project.WithEnvironment($"Smtp__{key}", value);
+            }
+        }
+    }
+    else
+    {
+        project
+            .WithEnvironment("Smtp__Host", mailpitSmtp!.Property(EndpointProperty.Host))
+            .WithEnvironment("Smtp__Port", mailpitSmtp.Property(EndpointProperty.Port))
+            .WithEnvironment("Smtp__Security", "None")
+            .WaitFor(mailpit!);
+    }
+}
 
 var identityApi = builder.AddProject<Projects.IdentityService_Api>("identity-api")
     .WithReference(identityDb).WaitFor(identityDb)
-    .WithReference(messaging).WaitFor(messaging)
-    .WithEnvironment("Smtp__Host", smtp.Property(EndpointProperty.Host))
-    .WithEnvironment("Smtp__Port", smtp.Property(EndpointProperty.Port))
-    .WithEnvironment("Smtp__Security", "None")
-    .WaitFor(mailpit);
+    .WithReference(messaging).WaitFor(messaging);
+ConfigureSmtp(identityApi);
 
 identityApi.WithEnvironment("Jwt__Issuer", identityApi.GetEndpoint("https"));
 
@@ -33,10 +66,17 @@ var shopApi = builder.AddProject<Projects.ShopService_Api>("shop-api")
     .WithReference(messaging).WaitFor(messaging)
     .WithEnvironment("Jwt__Authority", identityApi.GetEndpoint("https"))
     .WaitFor(identityApi);
+ConfigureSmtp(shopApi);
 
-builder.AddProject<Projects.Shop_Web>("shop-web")
+var shopWeb = builder.AddProject<Projects.Shop_Web>("shop-web")
     .WithReference(identityApi).WaitFor(identityApi)
     .WithReference(shopApi).WaitFor(shopApi)
     .WithExternalHttpEndpoints();
+
+// Panel właściciela oddzielony od publicznego sklepu i domyślnie bez zewnętrznych endpointów w manifestach
+builder.AddProject<Projects.Shop_Admin>("shop-admin")
+    .WithReference(identityApi).WaitFor(identityApi)
+    .WithReference(shopApi).WaitFor(shopApi)
+    .WithEnvironment("StorefrontUrl", shopWeb.GetEndpoint("https"));
 
 builder.Build().Run();

@@ -1,0 +1,49 @@
+@* Obrazek produktu z walidacją protokołu http/https i eleganckim zastępczym SVG *@
+@if (SafeSrc is not null)
+{
+    <img src="@SafeSrc"
+         alt="@Alt"
+         class="@CssClass"
+         loading="lazy"
+         onerror="this.onerror=null;this.src='@FallbackSvgDataUri';" />
+}
+else
+{
+    <img src="@FallbackSvgDataUri" alt="@Alt" class="@CssClass" loading="lazy" />
+}
+
+@code {
+    private const string FallbackSvgDataUri =
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 400'%3E%3Crect width='300' height='400' fill='%23f3f1ec'/%3E%3Cg fill='none' stroke='%23b8b2a6' stroke-width='2.5'%3E%3Crect x='95' y='140' width='110' height='120'/%3E%3Cpath d='M115 140v-14a35 35 0 0 1 70 0v14'/%3E%3C/g%3E%3C/svg%3E";
+
+    [Parameter]
+    public string? ImageUrl { get; set; }
+
+    [Parameter]
+    public string Alt { get; set; } = string.Empty;
+
+    [Parameter]
+    public string CssClass { get; set; } = "store-product-img";
+
+    private string? SafeSrc
+    {
+        get
+        {
+            var trimmed = ImageUrl?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                return null;
+            }
+
+            if (trimmed.StartsWith('/') && !trimmed.StartsWith("//") && !trimmed.Contains('\\') && !trimmed.Contains(".."))
+            {
+                return trimmed;
+            }
+
+            return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+                    ? uri.AbsoluteUri
+                    : null;
+        }
+    }
+}

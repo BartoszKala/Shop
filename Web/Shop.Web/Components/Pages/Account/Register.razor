@@ -1,0 +1,178 @@
+@page "/account/register"
+@using System.ComponentModel.DataAnnotations
+@inject IdentityApiClient IdentityApi
+
+<PageTitle>Rejestracja – Sklep</PageTitle>
+
+<div class="row justify-content-center py-4">
+    <div class="col-md-7 col-lg-5">
+        <div class="card p-4 p-md-5">
+            <div class="editorial-eyebrow mb-1">Nowe konto</div>
+            <h1 class="h2 mb-1">Załóż konto</h1>
+            <p class="text-muted small mb-4">Utwórz konto, aby wygodnie składać i śledzić zamówienia.</p>
+
+            <ApiErrorAlert Error="_error" />
+            @if (_error is { FieldErrors.Count: > 0 })
+            {
+                <ul class="small text-danger mb-3">
+                    @foreach (var entry in _error.FieldErrors)
+                    {
+                        foreach (var msg in entry.Value)
+                        {
+                            <li>@msg</li>
+                        }
+                    }
+                </ul>
+            }
+
+            @if (_successMessage is not null)
+            {
+                <div class="alert alert-success">
+                    <div class="fw-semibold mb-1">@_successMessage</div>
+                    <div class="small">
+                        Po potwierdzeniu adresu e-mail możesz przejść do logowania.
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="@LoginHref" class="btn btn-primary">Przejdź do logowania</a>
+                    <a href="account/resend-confirmation" class="btn btn-outline-secondary">Wyślij link ponownie</a>
+                </div>
+            }
+            else
+            {
+                <EditForm Model="Input" FormName="register" OnValidSubmit="RegisterAsync" method="post">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        <label for="reg-email" class="form-label">Adres e-mail</label>
+                        <InputText id="reg-email" @bind-Value="Input.Email" class="form-control" autocomplete="email" />
+                        <ValidationMessage For="() => Input.Email" />
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-sm-6">
+                            <label for="reg-first" class="form-label">Imię (opcjonalnie)</label>
+                            <InputText id="reg-first" @bind-Value="Input.FirstName" class="form-control" autocomplete="given-name" />
+                            <ValidationMessage For="() => Input.FirstName" />
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="reg-last" class="form-label">Nazwisko (opcjonalnie)</label>
+                            <InputText id="reg-last" @bind-Value="Input.LastName" class="form-control" autocomplete="family-name" />
+                            <ValidationMessage For="() => Input.LastName" />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="reg-password" class="form-label">Hasło</label>
+                        <div class="password-field">
+                            <InputText id="reg-password" type="password" @bind-Value="Input.Password" class="form-control" autocomplete="new-password" />
+                            <PasswordToggleButton />
+                        </div>
+                        <ValidationMessage For="() => Input.Password" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="reg-confirm" class="form-label">Powtórz hasło</label>
+                        <div class="password-field">
+                            <InputText id="reg-confirm" type="password" @bind-Value="Input.ConfirmPassword" class="form-control" autocomplete="new-password" />
+                            <PasswordToggleButton />
+                        </div>
+                        <ValidationMessage For="() => Input.ConfirmPassword" />
+                    </div>
+
+                    <div class="form-check mb-2">
+                        <InputCheckbox id="reg-terms" @bind-Value="Input.AcceptTerms" class="form-check-input" />
+                        <label for="reg-terms" class="form-check-label small">
+                            Akceptuję regulamin sklepu oraz politykę prywatności (wymagane).
+                        </label>
+                        <ValidationMessage For="() => Input.AcceptTerms" />
+                    </div>
+
+                    <div class="form-check mb-4">
+                        <InputCheckbox id="reg-marketing" @bind-Value="Input.MarketingConsent" class="form-check-input" />
+                        <label for="reg-marketing" class="form-check-label small">
+                            Chcę otrzymywać informacje o promocjach i nowościach (opcjonalnie).
+                        </label>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100">Załóż konto</button>
+                </EditForm>
+
+                <div class="mt-3 pt-3 border-top text-center small">
+                    Masz już konto? <a href="@LoginHref">Zaloguj się</a>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private ApiError? _error;
+    private string? _successMessage;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromForm(FormName = "register")]
+    private RegisterModel Input { get; set; } = default!;
+
+    private string LoginHref =>
+        string.IsNullOrWhiteSpace(ReturnUrl)
+            ? "account/login"
+            : $"account/login?returnUrl={Uri.EscapeDataString(ReturnUrl)}";
+
+    protected override void OnInitialized() => Input ??= new RegisterModel();
+
+    private async Task RegisterAsync()
+    {
+        _error = null;
+        var result = await IdentityApi.RegisterAsync(
+            Input.Email,
+            Input.Password,
+            Input.FirstName,
+            Input.LastName,
+            Input.AcceptTerms,
+            Input.MarketingConsent,
+            ClientInfo.From(HttpContext),
+            HttpContext.RequestAborted);
+
+        if (result.IsSuccess)
+        {
+            _successMessage = result.Value.Message;
+            return;
+        }
+
+        _error = result.Error;
+    }
+
+    private sealed class RegisterModel
+    {
+        [Required(ErrorMessage = "Adres e-mail jest wymagany.")]
+        [EmailAddress(ErrorMessage = "Nieprawidłowy adres e-mail.")]
+        [MaxLength(256)]
+        public string Email { get; set; } = string.Empty;
+
+        [MaxLength(100, ErrorMessage = "Imię może mieć najwyżej 100 znaków.")]
+        public string? FirstName { get; set; }
+
+        [MaxLength(100, ErrorMessage = "Nazwisko może mieć najwyżej 100 znaków.")]
+        public string? LastName { get; set; }
+
+        [Required(ErrorMessage = "Hasło jest wymagane.")]
+        [MinLength(8, ErrorMessage = "Hasło musi mieć co najmniej 8 znaków.")]
+        [MaxLength(128)]
+        public string Password { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Powtórz hasło.")]
+        [Compare(nameof(Password), ErrorMessage = "Hasła nie są identyczne.")]
+        public string ConfirmPassword { get; set; } = string.Empty;
+
+        [Range(typeof(bool), "true", "true", ErrorMessage = "Akceptacja regulaminu i polityki prywatności jest wymagana.")]
+        public bool AcceptTerms { get; set; }
+
+        public bool MarketingConsent { get; set; }
+    }
+}

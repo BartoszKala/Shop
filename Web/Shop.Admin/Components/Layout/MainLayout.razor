@@ -1,0 +1,42 @@
+﻿@inherits LayoutComponentBase
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu />
+    </div>
+
+    <main>
+        <div class="top-row px-4 gap-3">
+            <button type="button" class="btn btn-sm btn-outline-secondary sidebar-toggle-btn"
+                    onclick="window.shopToggleSidebar()"
+                    title="Pokaż lub ukryj pasek boczny"
+                    aria-label="Pokaż lub ukryj pasek boczny">
+                &#9776; Menu
+            </button>
+
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary"
+                        onclick="window.shopUi.toggleTheme()"
+                        title="Przełącz tryb jasny / ciemny"
+                        aria-label="Przełącz tryb jasny / ciemny">
+                    &#9680; Motyw
+                </button>
+                <AuthorizeView>
+                    <NotAuthorized>
+                        <a href="account/login" data-enhance-nav="false">Zaloguj się</a>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
+        </div>
+
+        <article class="content px-4">
+            @Body
+        </article>
+    </main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Wystąpił nieoczekiwany błąd.
+    <a href="." class="reload">Odśwież</a>
+    <span class="dismiss">🗙</span>
+</div>

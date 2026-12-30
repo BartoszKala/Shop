@@ -28,6 +28,38 @@ public sealed class IdentityApiClient(HttpClient http, ILogger<IdentityApiClient
         Guid userId, string email, string code, ClientInfo client, CancellationToken ct) =>
         PostAsync<MessageDto>("api/account/confirm-email-change", new { userId, email, code }, client, ct);
 
+    public Task<ApiResult<MessageDto>> RegisterAsync(
+        string email,
+        string password,
+        string? firstName,
+        string? lastName,
+        bool acceptTerms,
+        bool marketingConsent,
+        ClientInfo client,
+        CancellationToken ct) =>
+        PostAsync<MessageDto>("api/auth/register", new
+        {
+            email = email.Trim(),
+            password,
+            firstName = string.IsNullOrWhiteSpace(firstName) ? null : firstName.Trim(),
+            lastName = string.IsNullOrWhiteSpace(lastName) ? null : lastName.Trim(),
+            acceptTerms,
+            marketingConsent
+        }, client, ct);
+
+    public Task<ApiResult<MessageDto>> ConfirmEmailAsync(Guid userId, string code, ClientInfo client, CancellationToken ct) =>
+        PostAsync<MessageDto>("api/auth/confirm-email", new { userId, code }, client, ct);
+
+    public Task<ApiResult<MessageDto>> ResendConfirmationAsync(string email, ClientInfo client, CancellationToken ct) =>
+        PostAsync<MessageDto>("api/auth/resend-confirmation", new { email = email.Trim() }, client, ct);
+
+    public Task<ApiResult<MessageDto>> ForgotPasswordAsync(string email, ClientInfo client, CancellationToken ct) =>
+        PostAsync<MessageDto>("api/auth/forgot-password", new { email = email.Trim() }, client, ct);
+
+    public Task<ApiResult<MessageDto>> ResetPasswordAsync(
+        string email, string code, string newPassword, ClientInfo client, CancellationToken ct) =>
+        PostAsync<MessageDto>("api/auth/reset-password", new { email = email.Trim(), code, newPassword }, client, ct);
+
     /// <summary>
     /// Odświeżenie z obwodu Blazora nie ma dostępu do żądania HTTP, więc <paramref name="client"/> to dane zapamiętane
     /// przy logowaniu. Bez nich IdentityService policzyłby odświeżenia wszystkich użytkowników do jednego limitu (IP Shop.Web).

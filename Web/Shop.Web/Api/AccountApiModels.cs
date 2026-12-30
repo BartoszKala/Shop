@@ -95,3 +95,13 @@ public sealed class ConfirmPasswordForm
     [MaxLength(128)]
     public string Password { get; set; } = string.Empty;
 }
+
+public sealed record ConsentEntryDto(string Type, bool Granted, string? DocumentVersion, DateTimeOffset RecordedAt);
+
+public sealed record ConsentsDto(
+    bool MarketingConsent,
+    string? AcceptedTermsVersion,
+    string? AcceptedPrivacyPolicyVersion,
+    string CurrentTermsVersion,
+    string CurrentPrivacyPolicyVersion,
+    IReadOnlyList<ConsentEntryDto> History);

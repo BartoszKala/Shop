@@ -1,0 +1,694 @@
+﻿@page "/admin/trends"
+@using System.Globalization
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>Trendy i sezonowość – Panel administratora</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="mb-0">Trendy i sezonowość sprzedaży</h1>
+        <div class="text-muted small">Porównuj popyt na produkty w skali roku (styl Google Trends) i planuj terminy zamówień u dostawców</div>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" href="admin">← Pulpit</a>
+        <a class="btn btn-outline-primary" href="admin/products">Produkty</a>
+    </div>
+</div>
+
+<div class="card p-3 mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-6 col-md-3">
+            <label for="trend-period" class="form-label small text-muted mb-1">Okres analizy</label>
+            <select id="trend-period" class="form-select form-select-sm" value="@_periodSelection" @onchange="OnPeriodChangedAsync">
+                <option value="rolling12">Ostatnie 12 miesięcy</option>
+                @foreach (var yr in AvailableYears)
+                {
+                    <option value="year:@yr">Rok @yr</option>
+                }
+                <option value="allYears">Wszystkie lata (profil Sty–Gru)</option>
+            </select>
+        </div>
+
+        <div class="col-6 col-md-3">
+            <label for="trend-category" class="form-label small text-muted mb-1">Kategoria</label>
+            <select id="trend-category" class="form-select form-select-sm" @bind="_categoryId" @bind:after="OnFilterChangedAsync">
+                <option value="">Wszystkie kategorie</option>
+                @foreach (var cat in _categories)
+                {
+                    <option value="@cat.Id">@cat.Name</option>
+                }
+            </select>
+        </div>
+
+        <div class="col-6 col-md-3">
+            <label for="trend-lead" class="form-label small text-muted mb-1">Czas dostawy od dostawcy</label>
+            <select id="trend-lead" class="form-select form-select-sm" @bind="_leadTimeDays" @bind:after="OnLeadTimeChangedAsync">
+                <option value="7">7 dni (1 tydzień)</option>
+                <option value="14">14 dni (2 tygodnie)</option>
+                <option value="21">21 dni (3 tygodnie)</option>
+                <option value="30">30 dni (1 miesiąc)</option>
+                <option value="45">45 dni (1,5 miesiąca)</option>
+                <option value="60">60 dni (2 miesiące)</option>
+            </select>
+        </div>
+
+        <div class="col-6 col-md-3">
+            <label for="trend-metric" class="form-label small text-muted mb-1">Miara na wykresie</label>
+            <select id="trend-metric" class="form-select form-select-sm" @bind="_metric" @bind:after="SaveStateAsync">
+                <option value="shared-index">Indeks 0–100 (skala wspólna)</option>
+                <option value="individual-index">Indeks 0–100 (każdy osobno)</option>
+                <option value="units">Sprzedane sztuki</option>
+                <option value="revenue">Przychód (zł)</option>
+            </select>
+        </div>
+    </div>
+</div>
+
+<ApiErrorAlert Error="_error" />
+
+@if (_trends is null)
+{
+    @if (_error is null)
+    {
+        <p><em>Wczytywanie trendów sprzedaży…</em></p>
+    }
+}
+else
+{
+    var orderSoonItems = _trends.SeasonalityMatrix
+        .Where(r => r.OrderSoon)
+        .OrderByDescending(r => r.SuggestedRestockQty)
+        .ThenBy(r => r.CurrentStock)
+        .ToList();
+
+    @if (orderSoonItems.Count > 0)
+    {
+        <div class="alert alert-warning mb-3" role="region" aria-label="Rekomendacje zamówień u dostawców">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <div class="fw-semibold">
+                    Zbliża się sezon dla @orderSoonItems.Count produktów (czas dostawy: @_trends.LeadTimeDays dni)
+                </div>
+                <span class="small text-muted">Zaplanuj dostawy z wyprzedzeniem przed skokiem popytu</span>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var item in orderSoonItems.Take(5))
+                {
+                    <div class="border rounded px-2 py-1 small bg-body">
+                        <a class="fw-semibold text-decoration-none" href="admin/products/@item.ProductId">@item.ProductName</a>
+                        <span class="text-muted ms-1">· szczyt: <strong>@item.PeakMonthLabel</strong></span>
+                        <span class="text-muted ms-1">· zamówić: <strong>@item.SuggestedOrderTiming</strong></span>
+                        @if (item.SuggestedRestockQty > 0)
+                        {
+                            <span class="badge text-bg-danger ms-1">brak @item.SuggestedRestockQty szt. (stan @item.CurrentStock)</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-success ms-1">stan OK (@item.CurrentStock szt.)</span>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <span>Porównanie zainteresowania w czasie</span>
+                <span class="small text-muted ms-2">
+                    @(_metric switch
+                    {
+                        "shared-index" => "100 = najwyższy wynik wśród porównywanych produktów",
+                        "individual-index" => "100 = szczyt danego produktu",
+                        "units" => "Liczba sprzedanych sztuk w miesiącu",
+                        _ => "Przychód miesięczny (zł)"
+                    })
+                </span>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                @{
+                    var unselected = _trends.AllProducts
+                        .Where(p => !_selectedIds.Contains(p.Id))
+                        .ToList();
+                }
+                <select class="form-select form-select-sm" style="width: auto; max-width: 240px;"
+                        disabled="@(_selectedIds.Count >= 5 || unselected.Count == 0)"
+                        value=""
+                        @onchange="OnAddProductSelectedAsync"
+                        aria-label="Dodaj produkt do porównania">
+                    <option value="">+ Porównaj produkt (@_selectedIds.Count/5)…</option>
+                    @foreach (var opt in unselected)
+                    {
+                        <option value="@opt.Id">@opt.Name (@opt.CategoryName)</option>
+                    }
+                </select>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ResetToTopProductsAsync">
+                    Top 4
+                </button>
+            </div>
+        </div>
+
+        <div class="card-body">
+            @if (_trends.SelectedSeries.Count == 0)
+            {
+                <p class="text-muted mb-0">Brak produktów do wyświetlenia na wykresie. Wybierz produkt z listy powyżej lub z tabeli poniżej.</p>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    @for (var i = 0; i < _trends.SelectedSeries.Count; i++)
+                    {
+                        var series = _trends.SelectedSeries[i];
+                        var color = SeriesColors[i % SeriesColors.Length];
+                        <span class="trend-chip" style="border-left-color: @color;">
+                            <span style="display:inline-block;width:10px;height:10px;border-radius:999px;background:@color;"></span>
+                            <a class="text-decoration-none text-reset fw-semibold" href="admin/products/@series.ProductId">@series.ProductName</a>
+                            <span class="badge text-bg-light border text-dark">@series.PeakMonthLabel (@series.PeakUnits szt.)</span>
+                            @if (_trends.SelectedSeries.Count > 1)
+                            {
+                                <button type="button" class="trend-chip-remove" title="Usuń z porównania"
+                                        @onclick="() => RemoveSeriesAsync(series.ProductId)">
+                                    &times;
+                                </button>
+                            }
+                        </span>
+                    }
+                </div>
+
+                var maxValue = ComputeChartMax();
+                var chartW = 880.0;
+                var chartH = 260.0;
+                var padLeft = 48.0;
+                var padRight = 18.0;
+                var padTop = 18.0;
+                var padBottom = 34.0;
+                var plotW = chartW - padLeft - padRight;
+                var plotH = chartH - padTop - padBottom;
+                var colCount = Math.Max(1, _trends.Periods.Count);
+                var colStep = colCount > 1 ? plotW / (colCount - 1) : plotW;
+                var hoverBandW = colCount > 1 ? plotW / (colCount - 1) : plotW;
+
+                <svg viewBox="0 0 880 260" class="trend-svg" role="img" aria-label="Wykres trendów sprzedaży produktów">
+                    @for (var g = 0; g <= 4; g++)
+                    {
+                        var frac = g / 4.0;
+                        var y = padTop + plotH * (1.0 - frac);
+                        var tickVal = maxValue * frac;
+                        var label = _metric == "revenue"
+                            ? tickVal.ToString("0", CultureInfo.InvariantCulture) + " zł"
+                            : tickVal.ToString("0", CultureInfo.InvariantCulture);
+
+                        <g>
+                            <line x1="@Fmt(padLeft)" y1="@Fmt(y)" x2="@Fmt(chartW - padRight)" y2="@Fmt(y)" class="trend-grid-line" />
+                            <text x="@Fmt(padLeft - 8)" y="@Fmt(y + 4)" text-anchor="end" class="trend-axis-label">@label</text>
+                        </g>
+                    }
+
+                    @for (var pIdx = 0; pIdx < _trends.Periods.Count; pIdx++)
+                    {
+                        var x = colCount > 1 ? padLeft + pIdx * colStep : padLeft + plotW / 2.0;
+                        var bandX = Math.Max(padLeft, x - hoverBandW / 2.0);
+                        var bandW = Math.Min(chartW - padRight, x + hoverBandW / 2.0) - bandX;
+                        var capturedIdx = pIdx;
+                        var period = _trends.Periods[pIdx];
+
+                        <g>
+                            <rect x="@Fmt(bandX)" y="@Fmt(padTop)" width="@Fmt(Math.Max(1, bandW))" height="@Fmt(plotH)"
+                                  class="trend-month-col @( _focusedMonthIndex == pIdx ? "is-selected" : null)"
+                                  @onclick="() => _focusedMonthIndex = capturedIdx">
+                                <title>@period.Label — kliknij, aby zobaczyć szczegóły miesiąca</title>
+                            </rect>
+
+                            <text x="@Fmt(x)" y="@Fmt(chartH - 10)" text-anchor="middle" class="trend-axis-label">@period.Label</text>
+                        </g>
+                    }
+
+                    @for (var sIdx = 0; sIdx < _trends.SelectedSeries.Count; sIdx++)
+                    {
+                        var series = _trends.SelectedSeries[sIdx];
+                        var color = SeriesColors[sIdx % SeriesColors.Length];
+                        var coords = series.Points.Select((pt, idx) =>
+                        {
+                            var x = colCount > 1 ? padLeft + idx * colStep : padLeft + plotW / 2.0;
+                            var val = GetMetricValue(pt);
+                            var y = padTop + plotH * (1.0 - (maxValue > 0 ? val / maxValue : 0));
+                            return (X: x, Y: y, Point: pt);
+                        }).ToList();
+
+                        var polylinePoints = string.Join(" ", coords.Select(c => $"{Fmt(c.X)},{Fmt(c.Y)}"));
+                        var firstX = coords[0].X;
+                        var lastX = coords[^1].X;
+                        var baseY = padTop + plotH;
+                        var areaPath = $"M {Fmt(firstX)} {Fmt(baseY)} "
+                                       + string.Join(" ", coords.Select(c => $"L {Fmt(c.X)} {Fmt(c.Y)}"))
+                                       + $" L {Fmt(lastX)} {Fmt(baseY)} Z";
+
+                        <path d="@areaPath" fill="@color" fill-opacity="0.06" style="pointer-events: none;" />
+                        <polyline points="@polylinePoints" fill="none" stroke="@color" stroke-width="2.6"
+                                  stroke-linejoin="round" stroke-linecap="round" style="pointer-events: none;" />
+
+                        @for (var pIdx = 0; pIdx < coords.Count; pIdx++)
+                        {
+                            var c = coords[pIdx];
+                            var periodLabel = _trends.Periods[pIdx].Label;
+                            var capturedIdx = pIdx;
+                            var isFocused = _focusedMonthIndex == pIdx;
+                            <circle cx="@Fmt(c.X)" cy="@Fmt(c.Y)" r="@(isFocused ? "5.5" : "3.8")"
+                                    fill="@color" stroke="var(--shop-surface)" stroke-width="1.6"
+                                    style="cursor: pointer;"
+                                    @onclick="() => _focusedMonthIndex = capturedIdx">
+                                <title>@series.ProductName (@periodLabel): @c.Point.UnitsSold szt. · @Format.Price(c.Point.Revenue) · indeks @c.Point.TrendIndex</title>
+                            </circle>
+                        }
+                    }
+                </svg>
+
+                var activeIdx = Math.Clamp(_focusedMonthIndex ?? DefaultFocusIndex(), 0, _trends.Periods.Count - 1);
+                var activePeriod = _trends.Periods[activeIdx];
+                <div class="mt-3 pt-3 border-top">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <span class="small fw-semibold">Szczegóły dla miesiąca: @activePeriod.Label</span>
+                        <span class="small text-muted">Kliknij inny miesiąc na wykresie, aby porównać</span>
+                    </div>
+                    <div class="row g-2">
+                        @for (var i = 0; i < _trends.SelectedSeries.Count; i++)
+                        {
+                            var s = _trends.SelectedSeries[i];
+                            var pt = s.Points[activeIdx];
+                            var color = SeriesColors[i % SeriesColors.Length];
+                            <div class="col-sm-6 col-xl-3">
+                                <div class="border rounded p-2 small" style="border-left: 3px solid @color !important;">
+                                    <div class="fw-semibold text-truncate" title="@s.ProductName">@s.ProductName</div>
+                                    <div class="d-flex justify-content-between text-muted mt-1">
+                                        <span><strong>@pt.UnitsSold</strong> szt. (@pt.OrderCount zam.)</span>
+                                        <span>@Format.Price(pt.Revenue)</span>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <span class="fw-semibold">Kalendarz sezonowości i planowanie zamówień</span>
+                <span class="small text-muted ms-2">Kliknij produkt, aby dodać lub usunąć go z wykresu powyżej</span>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <input type="search" class="form-control form-control-sm" style="width: 210px;"
+                       placeholder="Filtruj produkt…" @bind="_tableSearch" @bind:event="oninput" />
+                <div class="form-check form-check-inline mb-0 small">
+                    <input id="onlyOrderSoon" type="checkbox" class="form-check-input" @bind="_onlyOrderSoon" />
+                    <label for="onlyOrderSoon" class="form-check-label">Tylko do zamówienia wkrótce</label>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 heatmap-table">
+                <thead>
+                    <tr>
+                        <th>Produkt</th>
+                        @foreach (var period in _trends.Periods)
+                        {
+                            <th class="text-center">@period.Label</th>
+                        }
+                        <th>Szczyt</th>
+                        <th>Profil popytu</th>
+                        <th>Kiedy zamówić (dostawa @_trends.LeadTimeDays dn.)</th>
+                        <th class="text-end">Stan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in FilteredMatrixRows())
+                    {
+                        var isSelected = _selectedIds.Contains(row.ProductId);
+                        var heatMax = Math.Max(1, row.MonthlyUnits.Count > 0 ? row.MonthlyUnits.Max() : 0);
+                        <tr class="@(isSelected ? "trend-row-selected" : null)" style="cursor: pointer;"
+                            @onclick="() => ToggleSeriesAsync(row.ProductId)">
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <input type="checkbox" class="form-check-input flex-shrink-0"
+                                           checked="@isSelected"
+                                           aria-label="Porównaj @row.ProductName"
+                                           @onclick:stopPropagation="true"
+                                           @onchange="() => ToggleSeriesAsync(row.ProductId)" />
+                                    <div>
+                                        <div class="fw-semibold">@row.ProductName</div>
+                                        <div class="small text-muted">@row.CategoryName · @row.TotalUnits szt. (@Format.Price(row.TotalRevenue))</div>
+                                    </div>
+                                </div>
+                            </td>
+
+                            @for (var m = 0; m < row.MonthlyUnits.Count; m++)
+                            {
+                                var qty = row.MonthlyUnits[m];
+                                var idx = row.MonthlyIndices[m];
+                                var heatLevel = HeatLevel(qty, heatMax);
+                                <td class="text-center px-1">
+                                    <span class="heatmap-cell heat-@heatLevel" title="@_trends.Periods[m].Label: @qty szt. (indeks @idx)">
+                                        @(qty > 0 ? qty.ToString() : "·")
+                                    </span>
+                                </td>
+                            }
+
+                            <td class="text-nowrap">
+                                @if (row.PeakUnits > 0)
+                                {
+                                    <span class="badge text-bg-primary">@row.PeakMonthLabel (@row.PeakUnits)</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">—</span>
+                                }
+                            </td>
+                            <td class="text-nowrap">
+                                <span class="badge @SeasonalityBadge(row.SeasonalityLabel)">@row.SeasonalityLabel</span>
+                            </td>
+                            <td class="small">
+                                @if (row.OrderSoon)
+                                {
+                                    <span class="badge text-bg-warning text-wrap text-start">@row.SuggestedOrderTiming</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">@row.SuggestedOrderTiming</span>
+                                }
+                            </td>
+                            <td class="text-end text-nowrap" @onclick:stopPropagation="true">
+                                <a class="text-decoration-none" href="admin/products/@row.ProductId" title="Przejdź do produktu i dostawy">
+                                    @if (row.CurrentStock == 0)
+                                    {
+                                        <span class="badge text-bg-danger">brak</span>
+                                    }
+                                    else if (row.CurrentStock <= 15)
+                                    {
+                                        <span class="badge text-bg-warning">@row.CurrentStock szt.</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="fw-semibold">@row.CurrentStock szt.</span>
+                                    }
+                                </a>
+                                @if (row.SuggestedRestockQty > 0 && row.OrderSoon)
+                                {
+                                    <div class="small text-danger fw-semibold">+@row.SuggestedRestockQty szt.</div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private const string StorageKey = "trends";
+
+    private static readonly string[] SeriesColors =
+    [
+        "#4f46e5",
+        "#059669",
+        "#d97706",
+        "#e11d48",
+        "#0891b2"
+    ];
+
+    private IReadOnlyList<CategoryDto> _categories = [];
+    private ProductTrendsDto? _trends;
+    private ApiError? _error;
+
+    private bool _allYears;
+    private int? _year;
+    private Guid? _categoryId;
+    private int _leadTimeDays = 21;
+    private List<Guid> _selectedIds = [];
+    private string _metric = "shared-index";
+    private string? _tableSearch;
+    private bool _onlyOrderSoon;
+    private int? _focusedMonthIndex;
+
+    private IReadOnlyList<int> AvailableYears => _trends?.AvailableYears ?? [];
+
+    private string _periodSelection =>
+        _allYears ? "allYears" : (_year is { } y ? $"year:{y}" : "rolling12");
+
+    protected override async Task OnInitializedAsync()
+    {
+        var saved = await FilterState.LoadAsync<TrendsUiState>(StorageKey);
+        if (saved is not null)
+        {
+            _allYears = saved.AllYears;
+            _year = saved.Year;
+            _categoryId = saved.CategoryId;
+            _leadTimeDays = saved.LeadTimeDays is >= 1 and <= 90 ? saved.LeadTimeDays : 21;
+            _selectedIds = saved.ProductIds?.Distinct().Take(5).ToList() ?? [];
+            _metric = saved.Metric is "shared-index" or "individual-index" or "units" or "revenue"
+                ? saved.Metric
+                : "shared-index";
+        }
+
+        var catTask = Api.GetCategoriesAsync();
+        var trendsTask = LoadTrendsAsync();
+        await Task.WhenAll(catTask, trendsTask);
+
+        if (catTask.Result.IsSuccess)
+        {
+            _categories = catTask.Result.Value;
+        }
+    }
+
+    private async Task LoadTrendsAsync()
+    {
+        var result = await Api.GetProductTrendsAsync(_year, _allYears, _categoryId, _selectedIds, _leadTimeDays);
+        _error = result.Error;
+        if (result.IsSuccess)
+        {
+            _trends = result.Value;
+            _selectedIds = result.Value.SelectedSeries.Select(s => s.ProductId).ToList();
+        }
+    }
+
+    private async Task OnPeriodChangedAsync(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString() ?? "rolling12";
+        if (val == "allYears")
+        {
+            _allYears = true;
+            _year = null;
+        }
+        else if (val.StartsWith("year:", StringComparison.Ordinal) && int.TryParse(val[5..], out var parsedYear))
+        {
+            _allYears = false;
+            _year = parsedYear;
+        }
+        else
+        {
+            _allYears = false;
+            _year = null;
+        }
+
+        _focusedMonthIndex = null;
+        await SaveStateAsync();
+        await LoadTrendsAsync();
+    }
+
+    private async Task OnFilterChangedAsync()
+    {
+        _selectedIds = [];
+        _focusedMonthIndex = null;
+        await SaveStateAsync();
+        await LoadTrendsAsync();
+    }
+
+    private async Task OnLeadTimeChangedAsync()
+    {
+        await SaveStateAsync();
+        await LoadTrendsAsync();
+    }
+
+    private async Task OnAddProductSelectedAsync(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id) && !_selectedIds.Contains(id) && _selectedIds.Count < 5)
+        {
+            _selectedIds.Add(id);
+            await SaveStateAsync();
+            await LoadTrendsAsync();
+        }
+    }
+
+    private async Task RemoveSeriesAsync(Guid productId)
+    {
+        if (_selectedIds.Count <= 1)
+        {
+            return;
+        }
+
+        _selectedIds.Remove(productId);
+        await SaveStateAsync();
+        await LoadTrendsAsync();
+    }
+
+    private async Task ToggleSeriesAsync(Guid productId)
+    {
+        if (_selectedIds.Contains(productId))
+        {
+            if (_selectedIds.Count <= 1)
+            {
+                return;
+            }
+            _selectedIds.Remove(productId);
+        }
+        else
+        {
+            if (_selectedIds.Count >= 5)
+            {
+                _selectedIds.RemoveAt(0);
+            }
+            _selectedIds.Add(productId);
+        }
+
+        await SaveStateAsync();
+        await LoadTrendsAsync();
+    }
+
+    private async Task ResetToTopProductsAsync()
+    {
+        _selectedIds = [];
+        await SaveStateAsync();
+        await LoadTrendsAsync();
+    }
+
+    private IEnumerable<ProductSeasonalityRowDto> FilteredMatrixRows()
+    {
+        if (_trends is null)
+        {
+            return [];
+        }
+
+        IEnumerable<ProductSeasonalityRowDto> rows = _trends.SeasonalityMatrix;
+        if (!string.IsNullOrWhiteSpace(_tableSearch))
+        {
+            var term = _tableSearch.Trim();
+            rows = rows.Where(r =>
+                r.ProductName.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || r.CategoryName.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (_onlyOrderSoon)
+        {
+            rows = rows.Where(r => r.OrderSoon);
+        }
+
+        return rows;
+    }
+
+    private double ComputeChartMax()
+    {
+        if (_trends is null || _trends.SelectedSeries.Count == 0)
+        {
+            return 100d;
+        }
+
+        if (_metric is "shared-index" or "individual-index")
+        {
+            return 100d;
+        }
+
+        var max = _trends.SelectedSeries
+            .SelectMany(s => s.Points)
+            .Select(GetRawMetricValue)
+            .DefaultIfEmpty(0d)
+            .Max();
+
+        return max > 0 ? max : 10d;
+    }
+
+    private double GetMetricValue(TrendPointDto pt)
+    {
+        if (_metric == "shared-index")
+        {
+            var globalPeak = _trends?.SelectedSeries
+                .SelectMany(s => s.Points)
+                .Select(p => p.UnitsSold)
+                .DefaultIfEmpty(0)
+                .Max() ?? 0;
+
+            return globalPeak > 0 ? Math.Round(pt.UnitsSold * 100.0 / globalPeak, 1) : 0d;
+        }
+
+        if (_metric == "individual-index")
+        {
+            return pt.TrendIndex;
+        }
+
+        return GetRawMetricValue(pt);
+    }
+
+    private double GetRawMetricValue(TrendPointDto pt) => _metric == "revenue" ? (double)pt.Revenue : pt.UnitsSold;
+
+    private int DefaultFocusIndex()
+    {
+        if (_trends is null || _trends.Periods.Count == 0)
+        {
+            return 0;
+        }
+
+        var bestIdx = 0;
+        var bestSum = -1;
+        for (var i = 0; i < _trends.Periods.Count; i++)
+        {
+            var sum = _trends.SelectedSeries.Sum(s => s.Points[i].UnitsSold);
+            if (sum > bestSum)
+            {
+                bestSum = sum;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    private static int HeatLevel(int qty, int maxQty)
+    {
+        if (qty <= 0 || maxQty <= 0)
+        {
+            return 0;
+        }
+
+        var ratio = qty / (double)maxQty;
+        return ratio switch
+        {
+            >= 0.75 => 4,
+            >= 0.50 => 3,
+            >= 0.25 => 2,
+            _ => 1
+        };
+    }
+
+    private static string SeasonalityBadge(string label) => label switch
+    {
+        "Silna sezonowość" => "text-bg-danger",
+        "Umiarkowana sezonowość" => "text-bg-warning",
+        "Stabilny popyt" => "text-bg-info",
+        _ => "text-bg-secondary"
+    };
+
+    private static string Fmt(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private Task SaveStateAsync() => FilterState.SaveAsync(StorageKey,
+        new TrendsUiState(_allYears, _year, _categoryId, _leadTimeDays, _selectedIds, _metric));
+
+    private sealed record TrendsUiState(
+        bool AllYears,
+        int? Year,
+        Guid? CategoryId,
+        int LeadTimeDays,
+        List<Guid>? ProductIds,
+        string Metric);
+}
